@@ -141,12 +141,27 @@ var SANDBOX = [
     eq('ชื่อไฟล์ถูกต้อง', got[0] || '', row.no + '-copy.jpg');
 
     var ui = await tab.evaluate(function () {
+      var img = document.querySelector('img#v');
+      var dl = document.getElementById('dl');
       return { save: !!document.getElementById('b-save'),
                share: !!document.getElementById('b-share'),
-               print: !!document.getElementById('b-print') };
+               print: !!document.getElementById('b-print'),
+               /* ชนิดของภาพที่เอาไว้ดู/พิมพ์ กับไฟล์ที่เอาไว้เซฟ ต้องคนละตัวกัน */
+               shown: img ? String(img.getAttribute('src')).slice(0, 20) : '',
+               file: dl ? String(dl.getAttribute('data-src')).slice(0, 20) : '' };
     });
     ok('แท็บนั้นมีปุ่มบันทึก แชร์ และสั่งพิมพ์ ครบทั้งสามอย่างที่ในกรอบทำไม่ได้',
        ui.save && ui.share && ui.print, JSON.stringify(ui));
+
+    /* 30 พ.ย. 69 เจ้าของร้านแจ้งว่าพิมพ์ออกมาแล้วสีจาง
+       ตอนแก้เรื่องปุ่มแชร์ ผมส่งไฟล์ JPEG ที่บีบแล้วไปทำทั้งสองงาน
+       หน้าพิมพ์จึงพิมพ์ภาพที่ถูกบีบมา · JPEG เกลี่ยสีจนตัวหนังสือดำบาง ๆ
+       มีขอบเทา พอลงกระดาษเลยดูซีดทั้งใบ
+       ของที่เอาไว้ดูกับพิมพ์ ต้องเป็น PNG ต้นฉบับเสมอ */
+    ok('ภาพที่เอาไว้ดูและสั่งพิมพ์ เป็น PNG ต้นฉบับ ไม่ใช่ตัวที่บีบแล้ว',
+       ui.shown.indexOf('data:image/png') === 0, JSON.stringify(ui.shown));
+    ok('ส่วนไฟล์ที่เอาไว้เซฟ ยังเป็น JPEG ตัวเล็ก ส่งไลน์ไหวเหมือนเดิม',
+       ui.file.indexOf('data:image/jpeg') === 0, JSON.stringify(ui.file));
     await tab.close();
   }
 

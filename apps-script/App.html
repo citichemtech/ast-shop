@@ -3693,8 +3693,22 @@ function openBlank_(){
   return w;
 }
 
-function fillSaveWindow_(w, dataUrl, name, paper, autoSave){
+/**
+ * หน้าต่างเอาไฟล์ออก — รับภาพสองตัว เพราะสองงานนี้ต้องการคนละอย่าง
+ *
+ *   viewUrl  ภาพที่เอาไว้ "ดูกับสั่งพิมพ์" — ต้องเป็น PNG ต้นฉบับ คมเต็มที่
+ *   fileUrl  ไฟล์ที่เอาไว้ "บันทึก/แชร์" — เป็น JPEG ที่บีบแล้ว ไฟล์เล็ก ส่งไลน์ไหว
+ *
+ * 30 พ.ย. 69 เจ้าของร้านแจ้งว่าพิมพ์ออกมาแล้วสีจาง — สาเหตุอยู่ตรงนี้
+ * ตอนแก้เรื่องปุ่มแชร์ ผมส่งตัว JPEG ตัวเดียวไปทำทั้งสองงาน หน้าพิมพ์จึงพิมพ์
+ * ภาพที่ถูกบีบมาแล้ว · JPEG บีบภาพด้วยการเกลี่ยสี ตัวหนังสือดำบาง ๆ บนพื้นขาว
+ * จึงมีขอบเทาเกิดขึ้นรอบเส้น พอพิมพ์ลงกระดาษเลยดูซีดกว่าที่ควรทั้งใบ
+ * ของเดิมก่อนผมแก้ หน้าเปิดในแท็บใหม่ใช้ PNG ต้นฉบับ จึงคมกว่า
+ */
+function fillSaveWindow_(w, viewUrl, fileUrl, name, paper, autoSave){
   if (!w) return false;
+  var dataUrl = fileUrl || viewUrl;
+  var showUrl = viewUrl || fileUrl;
   var mime = (/^data:([^;,]+)/.exec(String(dataUrl)) || [])[1] || "application/octet-stream";
   var isImg = /^image\//.test(mime);
   var pg = paper === "a4" ? "@page{size:A4;margin:6mm}" : "@page{size:100mm 150mm;margin:0}";
@@ -3703,9 +3717,12 @@ function fillSaveWindow_(w, dataUrl, name, paper, autoSave){
   var vp = (isImg && paper === "a4")
     ? '<meta name="viewport" content="width=1240">'
     : '<meta name="viewport" content="width=device-width,initial-scale=1">';
-  var view = isImg
-    ? '<img id="v" src="' + dataUrl + '" alt="' + esc(name) + '">'
-    : '<span id="v" data-src="' + dataUrl + '"></span>';
+  /* ที่เห็นบนจอและที่พิมพ์ = ตัวคมเต็ม · ที่เซฟลงเครื่อง = ตัวที่บีบแล้ว
+     เก็บคนละช่อง อย่าให้ตัวบีบหลุดไปเป็นตัวพิมพ์อีก */
+  var view = (isImg
+      ? '<img id="v" src="' + showUrl + '" alt="' + esc(name) + '">'
+      : '<span id="v"></span>')
+    + '<span id="dl" data-src="' + dataUrl + '" style="display:none"></span>';
   var html = '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8">' + vp
     + '<title>' + esc(name) + '</title><style>' + pg
     + 'body{margin:0;background:#555;font-family:system-ui,-apple-system,sans-serif}'
@@ -3727,8 +3744,7 @@ function fillSaveWindow_(w, dataUrl, name, paper, autoSave){
     + view
     + '<scr' + 'ipt>(function(){'
     + 'var N=' + jsStr_(name) + ',M=' + jsStr_(mime) + ';'
-    + 'var el=document.getElementById("v");'
-    + 'var U=el.getAttribute("src")||el.getAttribute("data-src");'
+    + 'var U=document.getElementById("dl").getAttribute("data-src");'
     + 'function blob(){var b=atob(U.slice(U.indexOf(",")+1)),n=b.length,u=new Uint8Array(n);'
     + 'while(n--)u[n]=b.charCodeAt(n);return new Blob([u],{type:M})}'
     + 'function say(t){var e=document.getElementById("say");if(e)e.innerHTML=t}'
@@ -3765,7 +3781,7 @@ function savePdf(blob, pname, win){
   if (win) {
     var fr = new FileReader();
     fr.onload = function(){
-      if (fillSaveWindow_(win, String(fr.result), pname, "a4", true)) {
+      if (fillSaveWindow_(win, null, String(fr.result), pname, "a4", true)) {
         toast("เปิดแท็บไฟล์ PDF ให้แล้ว");
       } else { savePdfDirect_(blob, pname) }
     };
@@ -3811,8 +3827,9 @@ function docFileFrom_(url, name, paper){
 
 function saveDocFile_(url, name, paper, win){
   return docFileFrom_(url, name, paper).then(function(f){
-    /* ทางหลัก: หน้าต่างใหม่ที่หลุดออกจาก iframe แล้ว — ที่เดียวที่บันทึกได้จริง */
-    if (fillSaveWindow_(win, f.dataUrl, f.name, paper, true)) return f;
+    /* ทางหลัก: หน้าต่างใหม่ที่หลุดออกจาก iframe แล้ว — ที่เดียวที่บันทึกได้จริง
+       โชว์ด้วยภาพต้นฉบับ (url) เซฟด้วยตัวที่บีบแล้ว (f.dataUrl) */
+    if (fillSaveWindow_(win, url, f.dataUrl, f.name, paper, true)) return f;
     /* ทางสำรอง: เบราว์เซอร์บล็อกแท็บใหม่ ลองทางตรงดู เผื่อไม่ได้อยู่ในกรอบ */
     var href=URL.createObjectURL(f.blob);
     var a=document.createElement("a"); a.href=href; a.download=f.name;
@@ -3872,7 +3889,7 @@ function bindLabelButtons(url, name, paper){
       }
     }
 
-    if(fillSaveWindow_(w, f.dataUrl, f.name, paper, false)){
+    if(fillSaveWindow_(w, url, f.dataUrl, f.name, paper, false)){
       toast("เปิดแท็บไฟล์ให้แล้ว กดแชร์หรือสั่งพิมพ์ในแท็บนั้น");
       return;
     }
@@ -3933,7 +3950,7 @@ function bindLabelButtons(url, name, paper){
     var w = openBlank_();
     if(!w){ toast("เบราว์เซอร์บล็อกแท็บใหม่ — อนุญาตป๊อปอัปของ script.google.com ก่อน"); return }
     toFile().then(function(f){
-      fillSaveWindow_(w, f.dataUrl, f.name, paper, false);
+      fillSaveWindow_(w, url, f.dataUrl, f.name, paper, false);
     }, function(){
       try{ w.close() }catch(e){}
       toast("เปิดไม่สำเร็จ");
