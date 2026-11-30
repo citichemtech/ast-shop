@@ -847,18 +847,26 @@ window.google = { script: { run: (function(){
           + f.sentAt + ") — แก้ไม่ได้ ให้ยกเลิกแล้วออกใบใหม่แทน");
         if(String(p.why||"").trim().length < 5)
           throw new Error("ต้องบอกเหตุผลที่แก้อย่างน้อย 5 ตัวอักษร");
-        var o = MOCK_ORDERS.filter(function(x){ return x.no === f.orderNo })[0];
-        if(!o) throw new Error("ไม่พบออเดอร์ " + f.orderNo);
         var tk = { "ใบเสร็จรับเงิน":"rec", "ใบแจ้งหนี้":"inv", "ใบเสนอราคา":"quote",
                    "ใบรับเงินมัดจำ":"dep", "บิลเงินสด":"cash" }[f.type] || "rec";
+        /* ใบเสนอราคาไม่ได้ผูกกับออเดอร์ รายการอยู่ในตัวใบเอง และแก้ได้
+           (ล้อสาขา t.quote ของ reviseRow_ ตัวจริง) · ชนิดอื่นยังคิดใหม่จากออเดอร์ */
+        var src;
+        if(tk === "quote"){
+          src = { items: p.items || (f.doc && f.doc.lines) || [],
+                  ship: p.ship, discount: p.discount };
+        } else {
+          var o = MOCK_ORDERS.filter(function(x){ return x.no === f.orderNo })[0];
+          if(!o) throw new Error("ไม่พบออเดอร์ " + f.orderNo);
+          src = { items:o.items, ship:o.ship, discount:o.discount };
+        }
         /* ใบที่ใช้เลขชุดใบกำกับภาษี แก้ให้กลายเป็นใบไม่มี VAT ไม่ได้ — เหมือนของจริง */
         if(p.novat && tk !== "cash"){
           throw new Error("ใบ " + f.no + " เป็น" + f.type + " ซึ่งใช้เลขชุดใบกำกับภาษี "
             + "แก้ให้กลายเป็นใบไม่มี VAT ไม่ได้ — ให้ยกเลิกใบนี้ "
             + "แล้วออกใหม่เป็น “บิลเงินสด” ซึ่งมีชุดเลขของตัวเอง");
         }
-        var d = DOC_SRV.buildDoc_(tk,
-          { items:o.items, ship:o.ship, discount:o.discount },
+        var d = DOC_SRV.buildDoc_(tk, src,
           { vatRate: p.novat ? 0 : 0.07, vatMode: p.vatMode || "excl" });
         f.times = (f.times || 0) + 1;
         f.before = f.doc.total;

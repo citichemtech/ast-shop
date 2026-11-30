@@ -824,6 +824,105 @@ var SAMPLE = `🧾 สรุปคำสั่งซื้อ
       inv:       await drawnText('inv', 'INV26-00009', 'ต้นฉบับ')
     };
   });
+  console.log('\n   §28ง แก้รายการสินค้าในใบเสนอราคาได้');
+  /* 30 พ.ย. 69 เจ้าของร้านแจ้งว่าแก้สินค้าในใบเสนอราคาไม่ได้
+     ฝั่งชีทรับรายการใหม่มาตั้งแต่แรกแล้ว (reviseRow_ สาขา t.quote) แต่หน้าจอ
+     ไม่เคยมีช่องให้กรอก จึงส่งขึ้นไปแต่ค่าว่าง แล้วตกไปใช้รายการเดิมทุกครั้ง
+     ผลคือแก้ชื่อลูกค้าได้ แต่แก้สินค้าไม่ได้เลย ต้องยกเลิกใบแล้วออกใหม่
+     ทั้งที่ใบเสนอราคายังไม่ได้ขาย ไม่ได้ตัดสต๊อก และไม่ใช่เอกสารภาษี */
+  var docsKeep = await page.evaluate(function () {
+    var keep = JSON.parse(JSON.stringify(MOCK_DOCS));
+    MOCK_DOCS.length = 0;
+    var d = DOC_SRV.buildDoc_('quote',
+      { items: [{ name: 'ดอกกัด A', qty: 2, unit: 'ชิ้น', price: 100 },
+                { name: 'ดอกกัด B', qty: 1, unit: 'ชิ้น', price: 50 }],
+        ship: 50, discount: 0 },
+      { vatRate: 0.07, vatMode: 'excl' });
+    MOCK_DOCS.push({ no: 'QO26-00099', date: '2026-11-30', orderNo: '',
+                     type: 'ใบเสนอราคา', cust: { name: 'บริษัท ทดสอบ จำกัด' },
+                     doc: d, sentAt: '', voidWhy: '', note: '' });
+    return keep;
+  });
+
+  await page.evaluate(function () { drawOldDocs('') });
+  await page.waitForTimeout(700);
+  await page.locator('#dc-old [data-rv]').first().click();
+  await page.waitForTimeout(700);
+
+  var qbox = await page.evaluate(function () {
+    var rows = document.querySelectorAll('#dc-old .rv-it');
+    return {
+      hasBox: !!document.querySelector('#dc-old .rv-items'),
+      rows: rows.length,
+      /* ต้องเติมของเดิมมาให้ ไม่ใช่แถวเปล่าให้กรอกทับโดยไม่ตั้งใจ */
+      name1: rows.length ? rows[0].querySelector('.ri-name').value : '',
+      price1: rows.length ? rows[0].querySelector('.ri-price').value : '',
+      /* ค่าจัดส่งแยกช่องของตัวเอง ไม่ปนเป็นสินค้า ไม่งั้นจะได้ค่าส่งสองบรรทัด */
+      ship: (document.querySelector('#dc-old .rv-ship') || {}).value,
+      hasAdd: !!document.querySelector('#dc-old .rv-add')
+    };
+  });
+  truthy('ใบเสนอราคามีช่องแก้รายการสินค้าให้', qbox.hasBox);
+  eq('เติมรายการเดิมมาครบทุกตัว (ไม่นับค่าจัดส่ง)', qbox.rows, 2);
+  eq('และเป็นชื่อเดิมจริง ๆ', qbox.name1, 'ดอกกัด A');
+  eq('ราคาเดิมก็ติดมาด้วย', qbox.price1, '100');
+  eq('ค่าจัดส่งอยู่ช่องของตัวเอง ไม่ปนกับสินค้า', qbox.ship, '50');
+  truthy('มีปุ่มเพิ่มรายการ', qbox.hasAdd);
+
+  console.log('\n   แก้ราคาแล้วยอดบนใบต้องเปลี่ยนตาม');
+  var qafter = await page.evaluate(async function () {
+    window.confirm = function () { return true };
+    var rows = document.querySelectorAll('#dc-old .rv-it');
+    /* ลูกค้าขอลดราคาดอกกัด A จาก 100 เหลือ 80 และเพิ่มจำนวนเป็น 3 */
+    rows[0].querySelector('.ri-price').value = '80';
+    rows[0].querySelector('.ri-qty').value = '3';
+    document.querySelector('#dc-old .rv-why').value = 'ลูกค้าขอต่อราคา';
+    document.querySelector('#dc-old .rv-go').click();
+    await new Promise(function (r) { setTimeout(r, 1200) });
+    var f = MOCK_DOCS[0];
+    return { no: f.no, lines: f.doc.lines.map(function (l) {
+               return l.name + '|' + l.qty + '|' + l.price }),
+             total: f.doc.total, times: f.times || 0 };
+  });
+  eq('ยังเป็นเลขใบเดิม ไม่ได้ออกใบใหม่', qafter.no, 'QO26-00099');
+  truthy('ราคากับจำนวนที่แก้ ขึ้นบนใบจริง',
+    qafter.lines.indexOf('ดอกกัด A|3|80') > -1, qafter.lines.join(' · '));
+  truthy('รายการที่ไม่ได้แก้ยังอยู่ครบ',
+    qafter.lines.indexOf('ดอกกัด B|1|50') > -1, qafter.lines.join(' · '));
+  /* ค่าจัดส่งต้องมีบรรทัดเดียว — ถ้าส่งปนไปเป็นสินค้าด้วยจะได้สองบรรทัด */
+  eq('ค่าจัดส่งยังมีบรรทัดเดียว',
+    qafter.lines.filter(function (x) { return x.indexOf('ค่าจัดส่ง|') === 0 }).length, 1);
+  /* 3*80 + 1*50 + 50 = 340 · บวก VAT 7% = 363.80 */
+  eq('ยอดรวมคิดใหม่ถูกต้อง', qafter.total, 363.8);
+  eq('จดว่าแก้ครั้งที่ 1', qafter.times, 1);
+
+  console.log('\n   ลบรายการจนไม่เหลือสักตัว ต้องไม่ยอมบันทึก');
+  await page.evaluate(function () { drawOldDocs('') });
+  await page.waitForTimeout(600);
+  await page.locator('#dc-old [data-rv]').first().click();
+  await page.waitForTimeout(700);
+  var qempty = await page.evaluate(async function () {
+    document.querySelectorAll('#dc-old .rv-it').forEach(function (d) {
+      d.querySelector('.ri-name').value = '';
+      d.querySelector('.ri-qty').value = '';
+    });
+    document.querySelector('#dc-old .rv-why').value = 'ลองลบทิ้งหมด';
+    document.querySelector('#dc-old .rv-go').click();
+    await new Promise(function (r) { setTimeout(r, 900) });
+    return { msg: (document.querySelector('#dc-old .rv-msg') || {}).textContent || '',
+             lines: MOCK_DOCS[0].doc.lines.length,
+             canPress: !document.querySelector('#dc-old .rv-go').disabled };
+  });
+  truthy('เตือนว่าต้องมีสินค้าอย่างน้อยหนึ่งรายการ',
+    /อย่างน้อย 1 รายการ/.test(qempty.msg), qempty.msg);
+  truthy('และไม่ได้ล้างสินค้าออกจากใบจริง ๆ', qempty.lines > 1);
+  truthy('ปุ่มกลับมากดได้ ไม่ค้างจนต้องปิดหน้าทิ้ง', qempty.canPress);
+
+  await page.evaluate(function (keep) {
+    MOCK_DOCS.length = 0;
+    keep.forEach(function (d) { MOCK_DOCS.push(d) });
+  }, docsKeep);
+
   console.log('\n   §28ค ที่อยู่ลูกค้าต้องพิมพ์ครบ ไม่ขาดจังหวัดกับรหัสไปรษณีย์');
   /* 24 พ.ย. 69 ลูกค้าทวงมาว่าที่อยู่บนใบกำกับภาษีไม่ครบ (ใบ ONIV26-00456)
      ของเดิมตัดที่อยู่ไว้สามบรรทัดตายตัว ที่อยู่ยาวกว่านั้นจึงขาดท้าย

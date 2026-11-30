@@ -2113,6 +2113,9 @@ function askRevise(no, btn, redraw){
      ไม่คิดใหม่จากออเดอร์ (ถ้าคิดใหม่แล้วราคาในชีทเปลี่ยนไป ยอดจะไม่ตรงกับ
      ใบที่ลูกค้าถืออยู่) เขียนให้ตรงกับที่ระบบทำจริง ไม่งั้นคนอ่านแล้วไม่กล้ากด */
   var isBill = /^BL/.test(String(no));
+  /* ใบเสนอราคาไม่ได้ผูกกับออเดอร์ รายการสินค้าอยู่ในตัวใบเอง จึงแก้ได้ตรงนี้
+     ใบขายชนิดอื่นแก้รายการตรงนี้ไม่ได้ เพราะยอดต้องตรงกับออเดอร์ที่ตัดสต๊อกไปแล้ว */
+  var isQuote = /^QO/i.test(String(no));
 
   var box = document.createElement("div");
   box.className = "rvbox";
@@ -2121,7 +2124,10 @@ function askRevise(no, btn, redraw){
       + (isBill
           ? 'ใบวางบิล <b>ยอดไม่เปลี่ยน</b> ล็อกไว้เท่าใบขายที่รวมอยู่ในนั้น · '
             + 'แก้ได้เฉพาะชื่อผู้ซื้อ ที่อยู่ PO เงื่อนไขชำระเงิน และผู้ติดต่อ<br>'
-          : 'ยอดคิดใหม่จากออเดอร์ตอนนี้ ส่วนชื่อและที่อยู่ผู้ซื้อแก้ได้ในช่องข้างล่างนี้เลย<br>')
+          : isQuote
+            ? 'ใบเสนอราคา <b>แก้รายการสินค้าและราคาได้</b> ในช่องข้างล่างนี้เลย '
+              + 'เพราะยังไม่ได้ขาย ไม่ได้ตัดสต๊อก<br>'
+            : 'ยอดคิดใหม่จากออเดอร์ตอนนี้ ส่วนชื่อและที่อยู่ผู้ซื้อแก้ได้ในช่องข้างล่างนี้เลย<br>')
       +'<b>ชนิดเอกสารไม่เปลี่ยน</b> · ยอดเดิมและวันที่เดิมถูกจดไว้ทุกครั้ง<br>'
       +'<b style="color:var(--red)">แก้ได้จนกว่าจะกดปุ่ม "ส่งแล้ว"</b> — '
       +'พอกดส่งแล้ว ใบนี้จะแก้ไม่ได้อีก ต้องยกเลิกแล้วออกใบใหม่แทน</div>'
@@ -2167,6 +2173,9 @@ function askRevise(no, btn, redraw){
         +'<option value="none">ไม่คิด VAT</option>'
       +'</select>'
     +'</div>'
+    /* รายการสินค้าของใบเสนอราคา — เติมทีหลังตอนที่อ่านใบเดิมกลับมาได้แล้ว
+       ปล่อยว่างไว้ก่อน ไม่ใช่โชว์แถวเปล่า ๆ ให้คนกรอกทับของเดิมโดยไม่ตั้งใจ */
+    + (isQuote ? '<div class="rv-items" style="margin:8px 0"></div>' : '')
     +'<input class="rv-why" placeholder="เหตุผล เช่น ชื่อลูกค้าผิด / ยอดผิด">'
     +'<div style="display:flex;gap:8px;margin-top:8px">'
     +'<button class="mini rv-go">ยืนยันแก้ใบนี้</button>'
@@ -2202,6 +2211,7 @@ function askRevise(no, btn, redraw){
       res.meta.novat ? "none" : (res.meta.vatMode === "incl" ? "incl" : "excl");
     box.querySelector(".rv-date").value = String(res.meta.date || "").slice(0, 10);
     rvDateCheck();
+    if (isQuote) rvFillItems(((res.doc || {}).lines) || []);
     custReady = true;
     go.disabled = false;
   }).catch(function(e){
@@ -2240,6 +2250,89 @@ function askRevise(no, btn, redraw){
     rvDateCheck();
   };
   box.querySelector(".rv-date").addEventListener("change", rvDateCheck);
+
+  /* ---------- รายการสินค้าของใบเสนอราคา ----------
+
+     ฝั่งชีทรับ items มาตั้งแต่แรกแล้ว (reviseRow_ สาขา t.quote) แต่หน้าจอ
+     ไม่เคยมีช่องให้กรอก จึงส่งขึ้นไปแต่ค่าว่าง แล้วตกไปใช้รายการเดิมทุกครั้ง
+     ผลคือแก้ชื่อลูกค้าได้ แต่แก้สินค้าไม่ได้เลย ต้องยกเลิกใบแล้วออกใหม่
+
+     ค่าจัดส่งกับส่วนลดแยกช่องของตัวเอง ไม่ปนกับรายการสินค้า เพราะฝั่งชีท
+     เป็นคนเติมสองบรรทัดนั้นเองจาก ship/discount ถ้าส่งปนไปเป็นสินค้าด้วย
+     จะได้ค่าจัดส่งสองบรรทัดบนใบเดียว */
+  function rvItemRow(it){
+    it = it || {};
+    var d = document.createElement("div");
+    d.className = "rv-it";
+    d.style.cssText = "display:grid;gap:4px;margin-bottom:6px;"
+      + "padding:6px;border:1px solid var(--line);border-radius:8px";
+    d.innerHTML =
+       '<input class="ri-name" placeholder="ชื่อสินค้า" value="'+esc(it.name||"")+'">'
+      +'<div style="display:flex;gap:4px">'
+        +'<input class="ri-qty" type="number" inputmode="decimal" min="0" step="any" '
+          +'placeholder="จำนวน" style="flex:1" value="'+(it.qty!==undefined?it.qty:"")+'">'
+        +'<input class="ri-unit" placeholder="หน่วย" style="flex:1" value="'+esc(it.unit||"")+'">'
+        +'<input class="ri-price" type="number" inputmode="decimal" min="0" step="0.01" '
+          +'placeholder="ราคา/หน่วย" style="flex:1.2" value="'+(it.price!==undefined?it.price:"")+'">'
+        +'<button type="button" class="mini red ri-rm" style="flex:0 0 auto">ลบ</button>'
+      +'</div>';
+    d.querySelector(".ri-rm").onclick = function(){
+      var box2 = box.querySelector(".rv-items");
+      if(box2.querySelectorAll(".rv-it").length <= 1){
+        toast("ใบเสนอราคาต้องมีสินค้าอย่างน้อย 1 รายการ");
+        return;
+      }
+      d.remove();
+    };
+    return d;
+  }
+
+  function rvFillItems(lines){
+    var host = box.querySelector(".rv-items");
+    if(!host) return;
+    var ship = 0, disc = 0, items = [];
+    lines.forEach(function(l){
+      if(l && l.extra){
+        if(String(l.name||"") === "ค่าจัดส่ง") ship = Number(l.price) || 0;
+        else if(String(l.name||"") === "ส่วนลด") disc = Math.abs(Number(l.price) || 0);
+        return;
+      }
+      items.push(l);
+    });
+    if(!items.length) items = [{}];
+
+    host.innerHTML = '<div class="subhd" style="margin:0 0 6px">รายการสินค้าในใบนี้</div>'
+      + '<div class="rv-itlist"></div>'
+      + '<button type="button" class="mini rv-add" style="margin-bottom:8px">+ เพิ่มรายการ</button>'
+      + '<div style="display:flex;gap:6px">'
+        + '<input class="rv-ship" type="number" inputmode="decimal" min="0" step="0.01" '
+          + 'placeholder="ค่าจัดส่ง" style="flex:1" value="'+(ship||"")+'">'
+        + '<input class="rv-disc" type="number" inputmode="decimal" min="0" step="0.01" '
+          + 'placeholder="ส่วนลด" style="flex:1" value="'+(disc||"")+'">'
+      + '</div>'
+      + '<div class="hint">เว้นว่าง = ไม่มี · ยอดรวมกับ VAT ชีทคิดให้ใหม่ทั้งใบ</div>';
+
+    var list = host.querySelector(".rv-itlist");
+    items.forEach(function(it){ list.appendChild(rvItemRow(it)) });
+    host.querySelector(".rv-add").onclick = function(){
+      list.appendChild(rvItemRow({}));
+      list.lastChild.querySelector(".ri-name").focus();
+    };
+  }
+
+  /* อ่านกลับเป็นรูปแบบที่ buildDoc_ ฝั่งชีทต้องการ — name/qty/unit/price */
+  function rvReadItems(){
+    var out = [];
+    box.querySelectorAll(".rv-it").forEach(function(d){
+      var nm = d.querySelector(".ri-name").value.trim();
+      var q = Number(d.querySelector(".ri-qty").value);
+      var pr = Number(d.querySelector(".ri-price").value);
+      if(!nm && !(q > 0)) return;              /* แถวเปล่า ข้ามไป */
+      out.push({ name: nm, qty: q, unit: d.querySelector(".ri-unit").value.trim() || "ชิ้น",
+                 price: isFinite(pr) ? pr : 0 });
+    });
+    return out;
+  }
 
   why.focus();
   box.querySelector(".rv-no").onclick = function(){ box.remove() };
@@ -2290,6 +2383,30 @@ function askRevise(no, btn, redraw){
       /* ส่งเฉพาะตอนที่มีค่าจริง ช่องว่าง = อ่านของเดิมไม่ได้ ห้ามสั่งให้ล้างวันที่ */
       var rvd = box.querySelector(".rv-date").value.trim();
       if(rvd) send.date = rvd;
+
+      /* รายการสินค้า — เฉพาะใบเสนอราคา และเฉพาะตอนที่อ่านของเดิมมาได้
+         ส่งค่าว่างขึ้นไปคือล้างสินค้าออกจากใบทั้งใบ ซึ่งแย่กว่าไม่ได้แก้ */
+      if(isQuote && box.querySelector(".rv-items")){
+        var its = rvReadItems();
+        if(!its.length){
+          go.disabled = false; go.textContent = "ยืนยันแก้ใบนี้";
+          msg.style.color = "var(--red)";
+          msg.textContent = "ใบเสนอราคาต้องมีสินค้าอย่างน้อย 1 รายการ "
+            + "— ใส่ชื่อกับจำนวนให้ครบก่อน";
+          return;
+        }
+        var bad = its.filter(function(x){ return !x.name || !(x.qty > 0) });
+        if(bad.length){
+          go.disabled = false; go.textContent = "ยืนยันแก้ใบนี้";
+          msg.style.color = "var(--red)";
+          msg.textContent = "มีรายการที่ยังไม่ได้ใส่ชื่อหรือจำนวน ("
+            + bad.length + " รายการ) — เติมให้ครบ หรือกดลบแถวนั้นทิ้ง";
+          return;
+        }
+        send.items = its;
+        send.ship = Number(box.querySelector(".rv-ship").value) || 0;
+        send.discount = Number(box.querySelector(".rv-disc").value) || 0;
+      }
     }
 
     api("reviseDoc", send).then(function(res){
