@@ -942,7 +942,7 @@ var SAMPLE = `🧾 สรุปคำสั่งซื้อ
                           price: 720, amount: 720 }],
                 base: 724.30, vat: 50.70, total: 775, totalText: 'เจ็ดร้อย' };
       var m = { no: 'ONIV26-00456', date: '2026-11-20',
-                cust: { name: 'บริษัท ยากิชิตะ (ประเทศไทย) จำกัด', taxId: '0105558001347',
+                cust: { name: 'บริษัท ตัวอย่างอุตสาหกรรม จำกัด', taxId: '0000000000000',
                         addr: addr, tel: '0213068367', email: 'a@b.co' } };
       return buildDocPage(d, m, { co: {} }, 'ต้นฉบับ').then(function () {
         window.fitLeft = real; return seen.join(' ');
@@ -950,8 +950,8 @@ var SAMPLE = `🧾 สรุปคำสั่งซื้อ
     }
     return {
       /* ที่อยู่จริงของใบที่ลูกค้าทวงมา */
-      real: await drawn('88/10 หมู่ 4 ถ.นิคมอุตสาหกรรมเอเชีย(สุวรรณภูมิ)\n'
-                      + 'ต.คลองสวน อ.บางบ่อ\nจ.สมุทรปราการ 10560'),
+      real: await drawn('88/10 หมู่ 4 ถ.นิคมอุตสาหกรรมตัวอย่าง(ทดสอบ)\n'
+                      + 'ต.ตัวอย่าง อ.ทดสอบ\nจ.สมมติบุรี 10560'),
       /* ยาวกว่านั้นอีกขั้น — บรรทัดที่พิมพ์มาเองก็เยอะ ย่อแล้วก็ยังต้องครบ */
       longer: await drawn('เลขที่ 999/123 อาคารสำนักงานใหญ่ ชั้น 24 ห้อง 2405\n'
                         + 'ถ.พระรามเก้าตัดใหม่ ซอยพัฒนาการ 20 แยก 8\n'
@@ -962,11 +962,11 @@ var SAMPLE = `🧾 สรุปคำสั่งซื้อ
   });
 
   truthy('ที่อยู่ของใบที่ลูกค้าทวงมา มีจังหวัดครบ',
-    addrs.real.indexOf('จ.สมุทรปราการ') > -1, addrs.real.slice(0, 400));
+    addrs.real.indexOf('จ.สมมติบุรี') > -1, addrs.real.slice(0, 400));
   truthy('และมีรหัสไปรษณีย์ครบ',
     addrs.real.indexOf('10560') > -1, addrs.real.slice(0, 400));
   truthy('ตำบลกับอำเภอก็ยังอยู่ ไม่ได้หายไปแทน',
-    addrs.real.indexOf('ต.คลองสวน') > -1 && addrs.real.indexOf('อ.บางบ่อ') > -1);
+    addrs.real.indexOf('ต.ตัวอย่าง') > -1 && addrs.real.indexOf('อ.ทดสอบ') > -1);
   truthy('บ้านเลขที่ต้นที่อยู่ก็ยังอยู่', addrs.real.indexOf('88/10') > -1);
 
   truthy('ที่อยู่ที่ยาวกว่านั้นอีก ก็ยังมีจังหวัดกับรหัสไปรษณีย์ครบ',
@@ -976,6 +976,50 @@ var SAMPLE = `🧾 สรุปคำสั่งซื้อ
     addrs.longer.indexOf('แขวงสวนหลวง') > -1 && addrs.longer.indexOf('999/123') > -1);
 
   truthy('ที่อยู่สั้นยังพิมพ์เหมือนเดิม', addrs.shortOne.indexOf('กรุงเทพฯ 10240') > -1);
+
+  console.log('\n   และต้องตัวเท่าบรรทัดอื่น ไม่ใช่ครบแต่เล็กจนดูไม่เข้าพวก');
+  /* 2 ธ.ค. 69 เจ้าของร้านแจ้งว่า "ตัวหนังสือก็ไม่เท่ากัน" — ที่อยู่ตัวเล็กกว่า
+     บรรทัดอื่นชัดเจน ทั้งที่ที่อยู่ใบนั้นสั้นมาก แต่ถูกพิมพ์มาเป็นห้าบรรทัดสั้น ๆ
+     โค้ดเดิมเคารพทุกบรรทัดที่พิมพ์มา ห้าบรรทัดเลยไม่ลงกล่อง แล้วไปย่อตัวอักษร
+     ทั้งที่ความกว้างยังว่างอยู่ครึ่งบรรทัด — ต้องเทรวมแล้วตัดบรรทัดเองก่อนเสมอ
+     ย่อตัวอักษรเป็นทางสุดท้ายเท่านั้น */
+  var addrFs = await page.evaluate(async function () {
+    function run(addr) {
+      var seen = [], real = window.fitLeft;
+      window.fitLeft = function (x, t, X, y, maxW, size) {
+        seen.push({ t: String(t == null ? '' : t), size: size });
+        return real.apply(this, arguments);
+      };
+      var d = { no: 'T-1', type: 'rec', vatRate: 0.07,
+                lines: [{ name: 'ก', po: '', qty: 1, unit: 'ชิ้น', price: 100, amount: 100 }],
+                base: 100, vat: 7, total: 107, totalText: 'หนึ่งร้อยเจ็ด' };
+      var m = { no: 'T-1', date: '2026-12-02',
+                cust: { name: 'ทดสอบ ตัวอย่าง', taxId: '0000000000000', addr: addr } };
+      return buildDocPage(d, m, { co: {} }, 'ต้นฉบับ').then(function () {
+        window.fitLeft = real;
+        /* ขนาดของป้าย "Address:" คือขนาดมาตรฐานของกล่องนี้ */
+        var label = seen.filter(function (v) { return v.t === 'Address:' })[0];
+        var part = seen.filter(function (v) {
+          return v.t && addr.replace(/\s+/g, ' ').indexOf(v.t.slice(0, 8)) > -1;
+        });
+        return { body: label ? label.size : 0,
+                 addr: part.length ? Math.min.apply(null, part.map(function (v) { return v.size })) : 0,
+                 lines: part.length };
+      }, function (e) { window.fitLeft = real; throw e });
+    }
+    return {
+      /* ใบจริงที่เจ้าของร้านส่งมา — สั้นมาก แต่พิมพ์มาห้าบรรทัด */
+      typed5: await run('63 หมู่ 10\nต.ตัวอย่าง\nอำเภอทดสอบ\nจังหวัดสมมติบุรี\n73180'),
+      /* ก้อนเดียวสั้น ๆ ต้องเต็มขนาดอยู่แล้ว */
+      oneLine: await run('กรุงเทพมหานคร 10240')
+    };
+  });
+  eq('ที่อยู่สั้นที่พิมพ์มาห้าบรรทัด ตัวเท่าบรรทัดอื่นเป๊ะ',
+    addrFs.typed5.addr, addrFs.typed5.body);
+  truthy('และเทรวมเหลือไม่กี่บรรทัด ไม่ได้ยัดห้าบรรทัดจนต้องย่อ',
+    addrFs.typed5.lines <= 3, JSON.stringify(addrFs.typed5));
+  eq('ที่อยู่บรรทัดเดียวก็เต็มขนาดเหมือนกัน',
+    addrFs.oneLine.addr, addrFs.oneLine.body);
 
   console.log('\n   §28ข ใบที่มีเกินสิบรายการ ต้องพิมพ์ครบทุกบรรทัด');
   /* 11 พ.ย. 69 เจ้าของร้านส่งใบ ONIV26-00334 มา: 11 รายการ พิมพ์ได้ 10

@@ -319,15 +319,34 @@ async function buildDocPage(d, m, cfg, copy) {
      ที่อยู่สั้นที่ลงสามบรรทัดได้อยู่แล้ว ยังวาดเท่าเดิมทุกจุด ใบเก่าพิมพ์ซ้ำ
      จึงได้กระดาษหน้าตาเดิม */
   var ADDR_H = 86, ADDR_MIN = 13;
-  var addr = String(cu.addr || "");
+  var addrRaw = String(cu.addr || "");
+  /* เทบรรทัดที่พิมพ์มารวมเป็นก้อนเดียว ไว้ใช้ตอนที่ของเดิมลงไม่พอ */
+  var addrFlat = addrRaw.replace(/\s+/g, " ").trim();
   var afs = F_BODY, alh = 28, aLines;
+
   x.font = docFont(afs, 500);
-  aLines = wrapText(x, addr, lvw);
+  aLines = wrapText(x, addrRaw, lvw);
+
+  /* ลำดับการย่อ — ย่อตัวอักษรเป็นทางสุดท้ายเสมอ
+
+     2 ธ.ค. 69 เจ้าของร้านแจ้งว่า "ตัวหนังสือก็ไม่เท่ากัน" ที่อยู่ตัวเล็กกว่า
+     บรรทัดอื่นอย่างเห็นได้ชัด · ที่อยู่ใบนั้นสั้นมาก (63 หมู่ 10 ต.สระพัฒนา
+     อำเภอกำแพงแสน จังหวัดนครปฐม 73180) แต่ถูกพิมพ์มาเป็นห้าบรรทัดสั้น ๆ
+     โค้ดเดิมเคารพบรรทัดที่พิมพ์มาทุกบรรทัด ห้าบรรทัดจึงไม่ลงในกล่อง
+     แล้วไปย่อตัวอักษรลงจนเหลือราว 14 ทั้งที่ความกว้างยังว่างอยู่ครึ่งบรรทัด
+
+     ถ้าเทรวมกันแล้วตัดบรรทัดตามความกว้างเอง ที่อยู่เดียวกันนี้ลงแค่สองบรรทัด
+     ที่ขนาดเต็ม — ได้ทั้งครบและขนาดเท่าบรรทัดอื่น
+     บรรทัดที่พิมพ์มาจึงเป็นแค่ "ถ้าลงได้ก็เคารพไว้" ไม่ใช่ของที่ต้องรักษาไว้
+     จนยอมให้ตัวหนังสือเล็กลง */
+  if (aLines.length * alh > ADDR_H) {
+    aLines = wrapText(x, addrFlat, lvw);
+  }
   while (aLines.length * alh > ADDR_H && afs > ADDR_MIN) {
     afs -= 0.5;
     alh = Math.round(afs * 1.22);
     x.font = docFont(afs, 500);
-    aLines = wrapText(x, addr, lvw);
+    aLines = wrapText(x, addrFlat, lvw);
   }
   aLines.forEach(function (ln, i) {
     fitLeft(x, ln, lvx, ly + i * alh, lvw, afs);
