@@ -303,7 +303,44 @@ async function buildDocPage(d, m, cfg, copy) {
     fitLeft(x, val || "", vx, yy, vw, F_BODY, bold ? 700 : 500);
   }
   var lx = pad + 14, lvx = pad + 250, lvw = mid - lvx - 14, ly = iy + 16;
-  pair("Name:", cu.name, lx, lvx, ly, lvw, true); ly += 40;
+
+  /* ชื่อผู้ซื้อ — ยาวแค่ไหนก็ต้องอยู่ในช่องของตัวเอง
+
+     8 ธ.ค. 69 เจ้าของร้านแจ้งว่า "ชื่อยาวแต่ไปทับตัวหนังสืออื่น" — ลูกค้ารายนั้น
+     เป็นหน่วยงานที่ใช้ชื่อโครงการวิจัยยาว 120 ตัวอักษรเป็นชื่อผู้ซื้อ
+     fitLeft ย่อตัวอักษรลงได้ถึง 12 แล้ว "วาดทะลุออกไป" ไม่ได้ตัดบรรทัดให้
+     ชื่อจึงพาดข้ามเส้นไปทับช่องเลขที่เอกสารกับวันที่ของคอลัมน์ขวา
+     อ่านไม่ออกทั้งสองฝั่ง และเป็นใบที่ส่งให้ลูกค้าไม่ได้
+
+     ตัดบรรทัดแทนการวาดทะลุ สูงสุดสามบรรทัด ย่อตัวอักษรเฉพาะเท่าที่จำเป็น
+     ชื่อบรรทัดเดียวซึ่งเป็นกรณีปกติ วาดที่เดิมขนาดเดิมเป๊ะ ใบเก่าไม่ขยับ */
+  var NAME_LINES_MAX = 3, NAME_MIN = 13;
+  var nfs = F_BODY, nLines;
+  x.font = docFont(nfs, 700);
+  nLines = wrapText(x, String(cu.name || ""), lvw);
+  while (nLines.length > NAME_LINES_MAX && nfs > NAME_MIN) {
+    nfs -= 0.5;
+    x.font = docFont(nfs, 700);
+    nLines = wrapText(x, String(cu.name || ""), lvw);
+  }
+  /* เล็กที่สุดแล้วยังไม่พอ — ยอมตัดดีกว่าปล่อยให้ทับคอลัมน์ขวาจนอ่านไม่ออกทั้งคู่ */
+  if (nLines.length > NAME_LINES_MAX) nLines = nLines.slice(0, NAME_LINES_MAX);
+  var nlh = Math.round(nfs * 1.15);
+
+  x.fillStyle = "#000";
+  fitLeft(x, "Name:", lx, ly, lvx - lx - 8, F_BODY, 400);
+  nLines.forEach(function (t2, k) {
+    fitLeft(x, t2, lvx, ly + k * nlh, lvw, nfs, 700);
+  });
+
+  /* บรรทัดที่งอกเพิ่ม ยืมจากที่ว่างท้ายกล่องก่อน หมดแล้วค่อยไปเบียดที่อยู่
+     กล่องนี้สูงคงที่ ขยายลงไม่ได้ เพราะจะไปดันตารางรายการจนตกขอบกระดาษ */
+  var nameExtra = (nLines.length - 1) * nlh;
+  /* บรรทัด Email อยู่ที่ iy+214 และตัวหนังสือสูงราว 26 กล่องจบที่ iy+264
+     ยืมได้จริงจึงแค่ 24 ไม่ใช่ 44 — เผื่อเกินกว่านี้ Email จะหลุดออกนอกกรอบ */
+  var NAME_SLACK = 24;
+  var addrSqueeze = Math.max(0, nameExtra - NAME_SLACK);
+  ly += 40 + nameExtra;
   pair("หมายเลขประจำตัวผู้เสียภาษี:", cu.taxId ? cu.taxId + (cu.branch ? "   " + cu.branch : "") : "",
        lx, lvx, ly, lvw); ly += 38;
   x.fillStyle = "#000"; fitLeft(x, "Address:", lx, ly, lvx - lx - 8, F_BODY, 400);
@@ -318,7 +355,7 @@ async function buildDocPage(d, m, cfg, copy) {
      ตั้งจำนวนบรรทัดตายตัว แต่ย่อตัวอักษรลงจนที่อยู่ทั้งก้อนลงครบในที่ที่มี
      ที่อยู่สั้นที่ลงสามบรรทัดได้อยู่แล้ว ยังวาดเท่าเดิมทุกจุด ใบเก่าพิมพ์ซ้ำ
      จึงได้กระดาษหน้าตาเดิม */
-  var ADDR_H = 86, ADDR_MIN = 13;
+  var ADDR_H = 86 - addrSqueeze, ADDR_MIN = 13;
   var addrRaw = String(cu.addr || "");
   /* เทบรรทัดที่พิมพ์มารวมเป็นก้อนเดียว ไว้ใช้ตอนที่ของเดิมลงไม่พอ */
   var addrFlat = addrRaw.replace(/\s+/g, " ").trim();
@@ -351,7 +388,7 @@ async function buildDocPage(d, m, cfg, copy) {
   aLines.forEach(function (ln, i) {
     fitLeft(x, ln, lvx, ly + i * alh, lvw, afs);
   });
-  ly += 86;
+  ly += ADDR_H;
   pair("Tel:", cu.tel, lx, lvx, ly, lvw); ly += 34;
   pair("Email :", cu.email, lx, lvx, ly, lvw);
 

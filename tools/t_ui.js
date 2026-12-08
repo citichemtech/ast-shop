@@ -824,6 +824,80 @@ var SAMPLE = `🧾 สรุปคำสั่งซื้อ
       inv:       await drawnText('inv', 'INV26-00009', 'ต้นฉบับ')
     };
   });
+  console.log('\n   §28จ ชื่อผู้ซื้อยาวมาก ต้องไม่วาดทะลุไปทับคอลัมน์ขวา');
+  /* 8 ธ.ค. 69 เจ้าของร้านแจ้งว่า "ชื่อยาวแต่ไปทับตัวหนังสืออื่น"
+     ลูกค้ารายนั้นใช้ชื่อโครงการวิจัยยาวร้อยกว่าตัวอักษรเป็นชื่อผู้ซื้อ
+     ชื่อจึงพาดข้ามเส้นไปทับช่องเลขที่เอกสารกับวันที่ อ่านไม่ออกทั้งสองฝั่ง
+
+     ต้นตอจริงอยู่ที่ wrapText: มันตัดคำยาวที่ไม่มีช่องว่างให้เฉพาะ
+     "บรรทัดสุดท้าย" เท่านั้น บรรทัดที่ถูกเก็บออกไปก่อนหน้าหลุดไปทั้งก้อน
+     โดยไม่ถูกตัด แล้ว fitLeft ก็ย่อตัวอักษรจนสุดแล้ววาดทะลุออกไป
+     เป็นบั๊กที่กระทบทุกที่ที่ตัดบรรทัด ไม่ใช่แค่ช่องชื่อ */
+  var wrapOk = await page.evaluate(function () {
+    var c = document.createElement('canvas');
+    var g = c.getContext('2d');
+    g.font = '23px sans-serif';
+    var MAXW = 396;
+    /* คำยาวไม่มีช่องว่าง ตามด้วยคำอื่น — รูปแบบที่ทำให้ของเดิมหลุด */
+    var LONG = 'โครงการการเพิ่มประสิทธิภาพการถ่ายเทความร้อนของการระบายความร้อน'
+             + 'แบบแช่ในซุปเปอร์คอมพิวเตอร์โดยใช้โครงสร้างพื้นผิวแบบลำดับขั้น'
+             + ' ภาควิชาวิศวกรรมเครื่องกล คณะวิศวกรรมศาสตร์';
+    var cases = [LONG, 'สั้น ๆ', 'คำเดียวยาวมากไม่มีช่องว่างเลยสักตัวเดียวในประโยคนี้ทั้งประโยค',
+                 'ก ข ค', LONG + '\n' + LONG];
+    var worst = 0, lines = 0;
+    cases.forEach(function (t) {
+      wrapText(g, t, MAXW).forEach(function (ln) {
+        lines++;
+        var w = g.measureText(ln).width;
+        if (w > worst) worst = w;
+      });
+    });
+    return { worst: Math.round(worst), max: MAXW, lines: lines };
+  });
+  truthy('ทุกบรรทัดที่ตัดออกมา กว้างไม่เกินช่องที่ให้ไว้',
+    wrapOk.worst <= wrapOk.max, JSON.stringify(wrapOk));
+  truthy('และตัดออกมาได้จริง ไม่ใช่คืนก้อนเดียว', wrapOk.lines > 5, JSON.stringify(wrapOk));
+
+  console.log('\n   และบนใบจริง ชื่อยาวต้องลงหลายบรรทัดในช่องของตัวเอง');
+  var longName = await page.evaluate(async function () {
+    var LONG = 'โครงการการเพิ่มประสิทธิภาพการถ่ายเทความร้อนของการระบายความร้อน'
+             + 'แบบแช่ในซุปเปอร์คอมพิวเตอร์โดยใช้โครงสร้างพื้นผิวแบบลำดับขั้น'
+             + ' ภาควิชาวิศวกรรมเครื่องกล คณะวิศวกรรมศาสตร์ มหาวิทยาลัยตัวอย่าง';
+    var seen = [], real = window.fitLeft;
+    /* เก็บทั้งข้อความ จุดเริ่ม ขนาด และความกว้างจริงที่วาดออกมา */
+    window.fitLeft = function (x, t, X, y, maxW, size, weight) {
+      var r = real.apply(this, arguments);
+      seen.push({ t: String(t == null ? '' : t), X: X, maxW: maxW,
+                  w: x.measureText(String(t == null ? '' : t)).width });
+      return r;
+    };
+    var d = { no: 'T-9', type: 'rec', vatRate: 0.07,
+              lines: [{ name: 'ก', po: '', qty: 1, unit: 'ชิ้น', price: 100, amount: 100 }],
+              base: 100, vat: 7, total: 107, totalText: 'หนึ่งร้อยเจ็ด' };
+    var m = { no: 'T-9', date: '2026-12-08',
+              cust: { name: LONG, taxId: '0000000000000',
+                      addr: '999 ถ.ตัวอย่าง\nต.ทดสอบ อ.สมมติ\nจ.สมมติบุรี 73170',
+                      tel: '02-000-0000', email: 'test@example.ac.th' } };
+    return buildDocPage(d, m, { co: {} }, 'ต้นฉบับ').then(function () {
+      window.fitLeft = real;
+      /* ชิ้นส่วนของชื่อที่ถูกวาดลงกระดาษ */
+      var parts = seen.filter(function (v) {
+        return v.t.length > 3 && LONG.replace(/\s+/g, '').indexOf(v.t.replace(/\s+/g, '').slice(0, 10)) > -1;
+      });
+      return {
+        n: parts.length,
+        over: parts.filter(function (v) { return v.w > v.maxW + 1 }).length,
+        joined: parts.map(function (v) { return v.t }).join('')
+      };
+    }, function (e) { window.fitLeft = real; throw e });
+  });
+  truthy('ชื่อยาวถูกตัดเป็นหลายบรรทัด ไม่ใช่ยัดบรรทัดเดียว',
+    longName.n >= 2, JSON.stringify(longName).slice(0, 300));
+  eq('ไม่มีบรรทัดไหนวาดกว้างเกินช่องของตัวเอง', longName.over, 0);
+  truthy('และชื่อยังอ่านได้ครบ ไม่ได้หายไปกลางทาง',
+    longName.joined.replace(/\s+/g, '').indexOf('ภาควิชาวิศวกรรมเครื่องกล') > -1,
+    longName.joined.slice(0, 200));
+
   console.log('\n   §28ง แก้รายการสินค้าในใบเสนอราคาได้');
   /* 30 พ.ย. 69 เจ้าของร้านแจ้งว่าแก้สินค้าในใบเสนอราคาไม่ได้
      ฝั่งชีทรับรายการใหม่มาตั้งแต่แรกแล้ว (reviseRow_ สาขา t.quote) แต่หน้าจอ

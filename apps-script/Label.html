@@ -27,19 +27,29 @@ function loadImg(src){
 }
 function wrapText(ctx,text,maxW){
   var out=[];
-  String(text||"").split("\n").forEach(function(para){
-    var words=para.split(" "), line="";
-    words.forEach(function(w){
-      var t=line?line+" "+w:w;
-      if(ctx.measureText(t).width>maxW && line){ out.push(line); line=w; } else line=t;
-    });
-    // hard-wrap long Thai strings without spaces
+  /* ตัดคำยาวที่ไม่มีช่องว่างคั่น (ภาษาไทยเขียนติดกันทั้งประโยค)
+
+     8 ธ.ค. 69 เจอของจริง: ชื่อผู้ซื้อเป็นชื่อโครงการวิจัยยาว 120 ตัวอักษร
+     ไม่มีช่องว่างเลย · ของเดิมตัดคำยาวให้เฉพาะ "บรรทัดสุดท้าย" เท่านั้น
+     บรรทัดที่ถูก push ออกไปก่อนหน้าจึงหลุดออกไปทั้งก้อนโดยไม่ถูกตัด
+     แล้วไปวาดทะลุออกนอกช่อง ทับคอลัมน์ขวาของใบจนอ่านไม่ออกทั้งสองฝั่ง
+
+     ย้ายมาตัดตอน "ก่อนเก็บทุกบรรทัด" แทน ทุกบรรทัดที่ออกไปจึงกว้างไม่เกินช่องเสมอ */
+  function push(line){
     while(ctx.measureText(line).width>maxW){
       var cut=line.length;
       while(cut>1 && ctx.measureText(line.slice(0,cut)).width>maxW) cut--;
       out.push(line.slice(0,cut)); line=line.slice(cut);
     }
     out.push(line);
+  }
+  String(text||"").split("\n").forEach(function(para){
+    var words=para.split(" "), line="";
+    words.forEach(function(w){
+      var t=line?line+" "+w:w;
+      if(ctx.measureText(t).width>maxW && line){ push(line); line=w; } else line=t;
+    });
+    push(line);
   });
   return out;
 }
