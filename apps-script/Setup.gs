@@ -2811,6 +2811,116 @@ function oddScan_(key) {
  * ต้องส่งคำยืนยันมาด้วยเสมอ เพราะถ้าสินค้าตัวนั้นหมดอายุได้จริง
  * การลบวันทิ้งคือการปล่อยของหมดอายุออกไปถึงมือลูกค้า
  */
+/**
+ * หาสินค้าที่ซ้ำกันในชีท ฐานสินค้า แล้วบอกว่าตัวไหนลบได้ ตัวไหนห้ามลบ
+ *
+ * 9 ธ.ค. 69 เจ้าของร้านถามว่า "ฐานข้อมูลสินค้าซ้ำ ลบได้ไหม"
+ * คำตอบคือได้บางตัว และตัวที่ลบไม่ได้ ถ้าลบไปจะพังเงียบ ๆ ทีหลัง
+ *
+ * ชื่อสินค้าในชีทออเดอร์เป็นสูตร VLOOKUP หารหัสในฐานสินค้า
+ * ลบแถวที่ออเดอร์เก่าเคยใช้ = ใบเก่าทุกใบที่มีสินค้าตัวนั้นจะขึ้น "ไม่พบ SKU"
+ * แทนชื่อสินค้า ทั้งบนหน้าจอและบนใบที่พิมพ์ซ้ำ — ใบกำกับภาษีที่ชื่อสินค้าหาย
+ * คือใบที่ใช้อ้างอิงไม่ได้ และกว่าจะรู้ก็ตอนลูกค้าทวงแล้ว
+ *
+ * ตัวนี้จึงไม่ลบอะไรให้เลย แค่บอกข้อเท็จจริงสามอย่างต่อสินค้าหนึ่งตัว
+ *   เคยขายไปกี่บรรทัด · ยังมีของในล็อตไหม · อยู่แถวไหนในชีท
+ * แล้วสรุปให้ว่าตัวไหน "ลบได้" (ไม่เคยขาย และไม่มีของ) ตัวไหน "ห้ามลบ"
+ *
+ * เทียบชื่อแบบตัดเรื่องจุกจิกออก (ช่องว่าง วงเล็บ ตัวพิมพ์) ด้วยตัวเดียวกับ
+ * ที่ใช้จับคู่สินค้าตอนนำเข้าช้อปปี้ — "3.175 *17" กับ "3.175*17" จึงนับว่าซ้ำ
+ */
+function dupProducts() {
+  requireStaff_();
+  var prods = readProducts_(true);
+
+  /* เคยขายไปกี่บรรทัด — อ่านชีทรายการทีเดียวแล้วนับใส่ตะกร้ารหัส */
+  var used = {};
+  var is = sheetIfAny_('item');
+  if (is) {
+    var iLast = formulaLimit_('item');
+    if (iLast >= DATA_ROW) {
+      var iv = is.getRange(DATA_ROW, SH.item.IN.sku, iLast - DATA_ROW + 1, 1).getValues();
+      for (var a = 0; a < iv.length; a++) {
+        var k = String(iv[a][0] || '').trim().toLowerCase();
+        if (k) used[k] = (used[k] || 0) + 1;
+      }
+    }
+  }
+
+  /* ยังมีของในล็อตไหม */
+  var lots = readLots_();
+  var remain = {};
+  for (var sk in lots) {
+    var tot = 0;
+    for (var q = 0; q < lots[sk].length; q++) tot += Number(lots[sk][q].remain) || 0;
+    remain[String(sk).trim().toLowerCase()] = tot;
+  }
+
+  /* กุญแจเทียบซ้ำ ตัดช่องว่างออกทั้งหมด ไม่ใช่แค่ยุบช่องว่างซ้อน
+
+     normProdName_ ยุบช่องว่างหลายตัวให้เหลือตัวเดียว แต่ไม่ได้ลบทิ้ง
+     "3.175 *17" กับ "3.175*17" จึงยังนับเป็นคนละชื่อ ทั้งที่เป็นของตัวเดียวกัน
+     ซึ่งเป็นรูปแบบที่ซ้ำกันจริงในชีทของร้าน (คนคีย์เว้นวรรคไม่เท่ากัน)
+
+     ตัวนี้แค่ "รายงาน" ให้คนดู ไม่ได้ลบหรือรวมอะไรให้เอง กุญแจหลวมกว่าปกติ
+     จึงปลอดภัย · และยังแยก D-End Mill กับ D-(G)End Mill ออกจากกันได้อยู่
+     เพราะตัวอักษรที่เหลือไม่เหมือนกัน */
+  var by = {};
+  for (var i = 0; i < prods.length; i++) {
+    var n = normProdName_(prods[i].name).replace(/\s+/g, '');
+    if (!n) continue;
+    (by[n] = by[n] || []).push(prods[i]);
+  }
+
+  var groups = [], nSafe = 0, nKeep = 0;
+  for (var key in by) {
+    if (by[key].length < 2) continue;
+    var members = by[key].map(function (pr) {
+      var lk = String(pr.sku).trim().toLowerCase();
+      var u = used[lk] || 0, r = remain[lk] || 0;
+      var safe = (u === 0 && r === 0);
+      if (safe) nSafe++; else nKeep++;
+      return { sku: pr.sku, name: pr.name, row: pr.row, used: u, remain: r, safe: safe };
+    });
+    /* ตัวที่เคยขายมากที่สุดคือตัวที่ควรเก็บไว้เป็นตัวหลัก */
+    members.sort(function (x, y) { return y.used - x.used || x.row - y.row; });
+    groups.push({ name: members[0].name, members: members });
+  }
+  groups.sort(function (x, y) { return y.members.length - x.members.length; });
+
+  var out = [];
+  if (!groups.length) {
+    out.push('ไม่เจอสินค้าชื่อซ้ำกันเลยในชีท ' + SH.prod.name + ' (ดูทั้งหมด ' +
+      prods.length + ' ตัว)');
+  } else {
+    out.push('เจอสินค้าชื่อซ้ำกัน ' + groups.length + ' กลุ่ม จากทั้งหมด ' +
+      prods.length + ' ตัว');
+    out.push('ลบได้ ' + nSafe + ' ตัว · ห้ามลบ ' + nKeep + ' ตัว');
+    out.push('');
+    for (var g = 0; g < groups.length; g++) {
+      out.push((g + 1) + '. ' + groups[g].name);
+      for (var m = 0; m < groups[g].members.length; m++) {
+        var it = groups[g].members[m];
+        out.push('     แถว ' + it.row + '  ' + it.sku +
+          '  ขายไปแล้ว ' + it.used + ' บรรทัด  เหลือในล็อต ' + it.remain +
+          '  → ' + (it.safe ? 'ลบได้' : 'ห้ามลบ'));
+      }
+      out.push('');
+    }
+    out.push('อ่านยังไง');
+    out.push('  ลบได้  = ไม่เคยถูกขายสักบรรทัด และไม่มีของค้างในล็อต');
+    out.push('           ลบแถวนั้นทิ้งในชีทได้เลย ไม่มีอะไรอ้างถึงมัน');
+    out.push('  ห้ามลบ = เคยขายไปแล้ว หรือยังมีของอยู่');
+    out.push('           ลบแล้วใบเก่าจะขึ้น "ไม่พบ SKU" แทนชื่อสินค้า');
+    out.push('           ตัวที่ไม่อยากให้คนคีย์หยิบอีก ให้แก้ชื่อเติมคำว่า (เลิกใช้)');
+    out.push('           ไว้ข้างหน้า แทนการลบ — ใบเก่ายังอ่านได้ และไม่มีใครหยิบผิด');
+  }
+
+  var msg = out.join('\n');
+  Logger.log(msg);
+  return msg;
+}
+
 function noExpiryLot(lotNo, confirm) {
   var email = requireStaff_();
   /* ข้อความแจ้งเตือนบอกได้ทีละหลายล็อต ("ล็อต A, B หมดอายุแล้ว")
