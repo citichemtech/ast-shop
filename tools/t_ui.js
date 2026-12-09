@@ -6457,6 +6457,69 @@ var SAMPLE = `🧾 สรุปคำสั่งซื้อ
   await page.locator('#fl-quick button[data-fq="clear"]').click();
   await page.waitForTimeout(500);
 
+  console.log('\n   §46ก ช่องเลือกสินค้า ต้องแยกสีตามหมวด');
+  /* 9 ธ.ค. 69 เจ้าของร้านแจ้งว่า "แบบนี้ตาลายอะ" แล้วสั่งแบ่งสีตามหมวด
+     ข้อนี้กันสองอย่าง: หัวข้อกลุ่มกับวงกลมสีต้องขึ้นจริง
+     กับ value ของ option ต้องเป็นรหัสเปล่า ไม่มีอิโมจิติด — ไม่งั้นสิ่งที่
+     บันทึกลงออเดอร์กับที่ตัดสต๊อกจะเป็นสินค้าคนละตัวกับที่เลือกทันที */
+  var grp46 = await page.evaluate(function () {
+    var box = document.createElement('select');
+    box.innerHTML = prodOptions('CHEM-001');
+
+    var heads = [].map.call(box.querySelectorAll('optgroup'), function (g) {
+      return g.getAttribute('label');
+    });
+    var vals = [].map.call(box.options, function (o) { return o.value });
+    var labels = [].map.call(box.options, function (o) { return o.textContent });
+
+    /* เลือกสินค้าที่อยู่ในกลุ่ม ต้องเลือกติดเหมือนเดิม */
+    box.value = 'SKU-141';
+    var pick = box.value;
+    var idx = box.selectedIndex;
+    var idxVal = box.options[idx] ? box.options[idx].value : null;
+
+    /* หมวดใหม่ที่ยังไม่ได้กำหนดสี ต้องไม่หายไปจากรายการ */
+    var keep = CFG.products.slice();
+    CFG.products = keep.concat([
+      { sku: 'ZZZ-001', name: 'ของทดสอง', group: 'หมวดที่เพิ่งตั้ง', remain: 3 }
+    ]);
+    var box2 = document.createElement('select');
+    box2.innerHTML = prodOptions('');
+    var heads2 = [].map.call(box2.querySelectorAll('optgroup'), function (g) {
+      return g.getAttribute('label');
+    });
+    var hasNew = [].some.call(box2.options, function (o) { return o.value === 'ZZZ-001' });
+    CFG.products = keep;
+
+    return {
+      heads: heads, vals: vals, labels: labels,
+      pick: pick, idxVal: idxVal,
+      selCount: [].filter.call(box.options, function (o) { return o.selected }).length,
+      selVal: (box.querySelector('option[selected]') || {}).value,
+      heads2: heads2, hasNew: hasNew
+    };
+  });
+
+  truthy('หัวข้อหมวด TOOLING เป็นวงกลมสีเหลือง',
+    grp46.heads.some(function (h) { return /\ud83d\udfe1/.test(h) && /TOOLING/i.test(h) }));
+  truthy('หัวข้อหมวดเคมีเป็นวงกลมสีฟ้า',
+    grp46.heads.some(function (h) { return /\ud83d\udd35/.test(h) && /chem/i.test(h) }));
+  truthy('หมวดเหลืองมาก่อนหมวดฟ้า',
+    grp46.heads.findIndex(function (h) { return /TOOLING/i.test(h) }) <
+    grp46.heads.findIndex(function (h) { return /chem/i.test(h) }));
+  truthy('ทุกรายการมีวงกลมสีนำหน้า',
+    grp46.labels.slice(1).every(function (t) { return /^[\ud83d\u26aa]/.test(t) }));
+  truthy('รหัสสินค้ายังเป็นรหัสเปล่า ไม่มีสีปนเข้าไป',
+    grp46.vals.slice(1).every(function (v) { return /^[A-Za-z0-9][\w.\/-]*$/.test(v) }));
+  eq('ตัวเลือกแรกยังเป็น — เลือกสินค้า —', grp46.vals[0], '');
+  eq('สินค้าที่เลือกค้างไว้ยังติดอยู่', grp46.selVal, 'CHEM-001');
+  eq('เลือกค้างไว้ตัวเดียว ไม่ใช่หลายหมวดรวมกัน', grp46.selCount, 1);
+  eq('สั่งเลือกด้วยรหัสยังทำงาน', grp46.pick, 'SKU-141');
+  eq('นับลงออเดอร์ยังหยิบสินค้าตัวเดียวกัน', grp46.idxVal, 'SKU-141');
+  truthy('หมวดใหม่ที่ยังไม่ได้กำหนดสี ต้องยังเลือกได้', grp46.hasNew);
+  truthy('หมวดใหม่ใช้วงกลมขาว แล้วต่อท้ายรายการ',
+    /\u26aa/.test(grp46.heads2[grp46.heads2.length - 1]));
+
   console.log('\n21. ความสะอาดของหน้าเว็บ');
   eq('ไม่มี javascript error เลย', errors, []);
 

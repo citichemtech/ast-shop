@@ -322,16 +322,64 @@ function todayISO(){
 
 /* --------------------------------------------------------- รายการสินค้าหลายแถว */
 
+/* สีประจำหมวดสินค้า — เจ้าของร้านสั่งไว้ 9 ธ.ค. 69 ("แบบนี้ตาลายอะ")
+
+   ช่องเลือกสินค้าของร้านมีหลายร้อยตัว ชื่อยาวและหน้าตาคล้ายกันหมด
+   (Single Flute Endmill 1F / 1.0*5.0*3.175*38L ...) เลื่อนหาทีไรก็ตาลาย
+
+   ข้อจำกัดที่ต้องบอกตรง ๆ: <select> บนแอนดรอยด์เป็นหน้าต่างของระบบปฏิบัติการ
+   ไม่ใช่ของหน้าเว็บ สั่งสีพื้นหลังให้ <option> ไปก็ไม่ขึ้น แล้วแต่เครื่องและเบราว์เซอร์
+   สิ่งที่ขึ้นแน่นอนทุกเครื่องคือตัวหนังสือกับหัวข้อกลุ่ม (optgroup)
+   จึงใช้วงกลมสีนำหน้าแทนพื้นหลัง และจัดกลุ่มตามหมวดให้ด้วย
+   ส่วนสีพื้นหลังยังใส่ไว้ เครื่องไหนทำได้ก็ได้ของแถม ทำไม่ได้ก็ไม่เสียอะไร
+
+   ตารางนี้เลือกแค่ "สี" ไม่ได้เอาไปรวมหมวด หัวข้อกลุ่มยังเป็นชื่อหมวดจริงในชีท
+   ถ้าเติมหมวดใหม่ในชีท มันจะโผล่มาเองโดยใช้วงกลมขาว ไม่หายไปไหน */
+var GROUP_STYLE = [
+  { re: /tooling|ดอกกัด|คาร์ไบด์|ทูล/i,  dot: "\ud83d\udfe1", bg: "#fff3cd" },
+  { re: /chem|เคมี/i,                    dot: "\ud83d\udd35", bg: "#d8ecff" },
+  { re: /home|บ้าน/i,                    dot: "\ud83d\udd34", bg: "#ffdbdb" },
+  { re: /ซื้อ\s*มา\s*ขาย\s*ไป/,         dot: "\ud83d\udfe2", bg: "#dcf5dc" }
+];
+
+function groupStyle_(g){
+  var name = String(g || "").trim();
+  for(var i=0;i<GROUP_STYLE.length;i++){
+    if(GROUP_STYLE[i].re.test(name)) return { dot: GROUP_STYLE[i].dot, bg: GROUP_STYLE[i].bg, rank: i };
+  }
+  /* หมวดที่ยังไม่ได้กำหนดสี ต้องไม่หายไปจากรายการ แค่ไม่มีสีประจำตัว */
+  return { dot: "\u26aa", bg: "", rank: 99 };
+}
+
 function prodOptions(sel){
   /* ช่องเลือกสินค้าที่ว่างเปล่า อ่านได้ว่า "ร้านไม่มีสินค้าเลย" ซึ่งไม่จริง
      ความจริงคือรายการยังโหลดมาไม่ถึง ต้องเขียนให้ตรงกับที่เป็นอยู่จริง */
   if(!CFG.products || !CFG.products.length)
     return '<option value="">— ยังโหลดรายการสินค้าไม่เสร็จ รอสักครู่ —</option>';
-  return '<option value="">— เลือกสินค้า —</option>' + CFG.products.map(function(p){
-    var left = (p.remain===null||p.remain===undefined) ? "" : "  (เหลือ "+p.remain+")";
-    return '<option value="'+esc(p.sku)+'"'+(sel===p.sku?" selected":"")+'>'
-         + esc(p.sku+" · "+p.name+left)+'</option>';
-  }).join("");
+
+  /* จัดกลุ่มตามชื่อหมวดจริง คงลำดับสินค้าในหมวดไว้ตามเดิม
+     แล้วเรียงหมวดตามสีที่เจ้าของร้านกำหนด (เหลือง ฟ้า แดง เขียว) ที่เหลือต่อท้าย */
+  var bag = {}, keys = [];
+  CFG.products.forEach(function(p){
+    var key = String(p.group || "").trim() || "ไม่ระบุหมวด";
+    if(!bag[key]){ bag[key] = { st: groupStyle_(key), items: [] }; keys.push(key) }
+    bag[key].items.push(p);
+  });
+  keys.sort(function(a,b){ return bag[a].st.rank - bag[b].st.rank });
+
+  var out = '<option value="">— เลือกสินค้า —</option>';
+  keys.forEach(function(key){
+    var g = bag[key];
+    out += '<optgroup label="' + esc(g.st.dot + " " + key) + '">'
+      + g.items.map(function(p){
+          var left = (p.remain===null||p.remain===undefined) ? "" : "  (เหลือ "+p.remain+")";
+          return '<option value="'+esc(p.sku)+'"'+(sel===p.sku?" selected":"")
+               + (g.st.bg ? ' style="background:'+g.st.bg+'"' : "") + '>'
+               + esc(g.st.dot + " " + p.sku + " · " + p.name + left)+'</option>';
+        }).join("")
+      + '</optgroup>';
+  });
+  return out;
 }
 function itemRows(){ return $$("#items .it") }
 
