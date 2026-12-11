@@ -6520,6 +6520,94 @@ var SAMPLE = `🧾 สรุปคำสั่งซื้อ
   truthy('หมวดใหม่ใช้วงกลมขาว แล้วต่อท้ายรายการ',
     /\u26aa/.test(grp46.heads2[grp46.heads2.length - 1]));
 
+  console.log('\n   §47ข ข้อมูลผู้เสียภาษีของลูกค้า ต้องกลับมาเองแม้เปลี่ยนเครื่อง');
+  /* 11 ธ.ค. 69 เจ้าของร้านแจ้งว่า "ออกบิล vat ให้ลูกค้าแต่ไม่เคยเซฟข้อมูลเลย"
+     ของจริงเซฟลงชีท เอกสาร ครบตั้งแต่ใบแรก แต่ตอนเปิดกล่องออกเอกสาร
+     หน้าจอไปหยิบจากที่จำไว้ในเครื่อง (localStorage) ที่เดียว
+     เปลี่ยนเครื่อง ล้างแคช หรือออกใบจากมือถือ ช่องเลข 13 หลักจึงว่างทุกครั้ง
+     ทั้งที่ข้อมูลอยู่ในชีทแล้ว คนเลยพิมพ์เลขภาษีใหม่ทุกใบ
+
+     ข้อนี้จำลอง "เครื่องใหม่" ตรง ๆ: ออกใบหนึ่งใบ แล้วล้างของที่จำไว้ในเครื่องทิ้ง
+     ถ้าวันหนึ่งมีใครถอดการถามชีทออก ข้อนี้จะตกทันที */
+  await page.evaluate(function () { closeModal() });
+  await page.waitForTimeout(200);
+
+  var REG47 = 'เลขที่ 1 อาคารตัวอย่าง ชั้น 9\nแขวงทดสอบ เขตทดสอบ กรุงเทพฯ 10110';
+  /* ที่อยู่ส่งของของออเดอร์ใบนี้ — จำไว้เทียบทีหลังว่าไม่ถูกเขียนทับ
+     (ตรึงเป็นข้อความตายตัวไม่ได้ เพราะข้อก่อนหน้าแก้ออเดอร์ไปแล้วหลายใบ) */
+  var shipAddr47 = await page.evaluate(function () { return String((ORDERS || [])[1].addr || '') });
+  await page.evaluate(function (reg) {
+    return new Promise(function (res) {
+      var o = (ORDERS || [])[1];
+      google.script.run.withSuccessHandler(res).withFailureHandler(res).issueDoc({
+        type: 'rec', orderNo: o.no, date: '2026-12-01',
+        cust: { name: o.cust, taxId: '0105500000001', branch: 'สำนักงานใหญ่',
+                addr: reg, tel: '021112222', email: 'acct@example.co.th' },
+        po: '', terms: 'เงินสด', vatMode: 'excl', novat: false, form: []
+      });
+    });
+  }, REG47);
+  await page.waitForTimeout(700);
+
+  var wiped47 = await page.evaluate(function () {
+    var n = 0;
+    for (var i = localStorage.length - 1; i >= 0; i--) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf('ast-tax-') === 0) { localStorage.removeItem(k); n++ }
+    }
+    /* ของจริงอ่านชีทใหม่ทุกครั้งที่ค้น ตัวจำลองใช้กองที่ getCustomers สร้างไว้
+       จึงต้องสั่งสร้างกองใหม่ก่อน ไม่งั้นใบที่เพิ่งออกยังไม่อยู่ในกอง */
+    return new Promise(function (res) {
+      google.script.run.withSuccessHandler(function () { res(n) })
+        .withFailureHandler(function () { res(n) }).getCustomers(400);
+    });
+  });
+  truthy('ล้างของที่จำไว้ในเครื่องทิ้งแล้ว (จำลองเครื่องใหม่)', wiped47 > 0);
+
+  await page.evaluate(function () { openDoc((ORDERS || [])[1], 'rec') });
+  await page.waitForTimeout(1500);
+  var back47 = await page.evaluate(function () {
+    return { tax: $('#dc-tax').value, branch: $('#dc-branch').value,
+             email: $('#dc-email').value, addr: $('#dc-addr').value,
+             btn: !!$('#dc-reg-addr') };
+  });
+  eq('เลขผู้เสียภาษีกลับมาเอง ไม่ต้องพิมพ์ใหม่', back47.tax, '0105500000001');
+  eq('สำนักงานใหญ่/สาขากลับมาด้วย', back47.branch, 'สำนักงานใหญ่');
+  eq('อีเมลกลับมาด้วย', back47.email, 'acct@example.co.th');
+  eq('ที่อยู่ส่งของของออเดอร์ไม่ถูกทับเงียบ ๆ', back47.addr, shipAddr47);
+  truthy('แต่มีปุ่มให้เลือกใช้ที่อยู่จดทะเบียนแทน', back47.btn);
+
+  await page.click('#dc-reg-addr');
+  await page.waitForTimeout(300);
+  var reg47 = await page.evaluate(function () {
+    return { addr: $('#dc-addr').value, btn: !!$('#dc-reg-addr') };
+  });
+  truthy('กดแล้วได้ที่อยู่จดทะเบียนจากใบเก่า',
+    reg47.addr.indexOf('อาคารตัวอย่าง') > -1);
+  truthy('ปุ่มหายไปหลังกด จะได้ไม่กดซ้ำจนงง', !reg47.btn);
+
+  console.log('\n   ของที่เครื่องนี้จำไว้ล่าสุด ต้องไม่ถูกชีทเขียนทับ');
+  /* คนแก้เลขภาษีให้ถูกแล้วออกใบใหม่ไป ครั้งหน้าต้องได้เลขที่แก้แล้ว
+     ไม่ใช่เลขเก่าจากใบแรกที่ผิดอยู่ ย้อนกลับมาทับให้เงียบ ๆ */
+  await page.evaluate(function () { closeModal() });
+  await page.waitForTimeout(200);
+  await page.evaluate(function () {
+    var o = (ORDERS || [])[1];
+    localStorage.setItem('ast-tax-' + o.cust, JSON.stringify({
+      name: o.cust, taxId: '9999999999999', branch: 'สาขา',
+      addr: 'ที่อยู่ที่แก้ไว้ในเครื่องนี้', tel: '', email: 'new@example.co.th'
+    }));
+  });
+  await page.evaluate(function () { openDoc((ORDERS || [])[1], 'rec') });
+  await page.waitForTimeout(1500);
+  var keep47 = await page.evaluate(function () {
+    return { tax: $('#dc-tax').value, email: $('#dc-email').value };
+  });
+  eq('เลขที่เครื่องนี้จำไว้ยังอยู่ ไม่ถูกเลขเก่าทับ', keep47.tax, '9999999999999');
+  eq('อีเมลที่แก้ไว้ก็ยังอยู่', keep47.email, 'new@example.co.th');
+  await page.evaluate(function () { closeModal() });
+  await page.waitForTimeout(200);
+
   console.log('\n21. ความสะอาดของหน้าเว็บ');
   eq('ไม่มี javascript error เลย', errors, []);
 

@@ -2787,7 +2787,7 @@ function openDoc(o, preType){
     +'<div class="fld"><label>เลขที่ใบสั่งซื้อ (PO)</label><input id="dc-po" value=""></div></div>'
     +'<div class="fld"><label>ที่อยู่ตามใบกำกับภาษี</label>'
     +'<textarea id="dc-addr" rows="3">'+esc(memo.addr||o.addr||"")+'</textarea>'
-    +'<div class="hint">ที่อยู่จดทะเบียนของลูกค้า อาจไม่ใช่ที่อยู่ที่ส่งของ</div></div>'
+    +'<div class="hint" id="dc-addr-hint">ที่อยู่จดทะเบียนของลูกค้า อาจไม่ใช่ที่อยู่ที่ส่งของ</div></div>'
     +'<div class="two"><div class="fld"><label>โทรศัพท์</label>'
     +'<input id="dc-tel" value="'+esc(memo.tel||o.tel||"")+'"></div>'
     +'<div class="fld"><label>อีเมล</label><input id="dc-email" value="'+esc(memo.email||"")+'"></div></div>'
@@ -2900,6 +2900,71 @@ function openDoc(o, preType){
       ["#dc-addr",  c.taxAddr || c.addr, "ที่อยู่"],
       ["#dc-email", c.email,             "อีเมล"]
     ]));
+  });
+
+  /* ข้อมูลภาษีของลูกค้าเคยถูกจำไว้แค่ในเครื่องที่ออกใบ (localStorage) เท่านั้น
+     เปลี่ยนเครื่อง ล้างแคช หรือออกใบจากมือถือทีไร ช่องเลข 13 หลักก็ว่างทุกครั้ง
+     ทั้งที่ใบเก่าของลูกค้ารายนี้ลงชีท เอกสาร ไว้ครบตั้งแต่ใบแรกแล้ว
+     ผลคือคนต้องพิมพ์เลขภาษีใหม่ทุกใบ และเลขผิดหลักเดียวลูกค้าใช้เครดิตภาษีซื้อไม่ได้
+     (ของเดิมยอมดึงให้ต่อเมื่อคนพิมพ์ชื่อลงไปใหม่เอง ซึ่งไม่มีใครพิมพ์
+      เพราะช่องชื่อถูกเติมมาจากออเดอร์ให้แล้วตั้งแต่เปิดกล่อง)
+
+     เปิดกล่องมาจึงถามชีทให้เลย แล้วเติมเฉพาะช่องที่ยังว่าง
+     บิลเงินสดไม่ต้องถาม เพราะไม่ได้ใช้ข้อมูลผู้เสียภาษี และถามทุกครั้งคือยิงชีทฟรี */
+  var dcPulled = false;
+  function dcPullTax(){
+    if (dcPulled) return;
+    if (!String(o.cust || "").trim()) return;
+    if ($("#dc-tax").value.trim()) return;
+    dcPulled = true;
+    var askedFor = DC_KEY;
+    var norm = function(x){ return String(x || "").trim().replace(/\s+/g, " ").toLowerCase() };
+    api("findCustomers", String(o.cust).trim(), 20).then(function(list){
+      /* กล่องอาจถูกปิด หรือเปิดใบอื่นไปแล้วระหว่างรอชีทตอบ
+         เขียนลงช่องของกล่องที่ไม่ใช่ใบเดิม = ใส่เลขภาษีผิดคนให้เงียบ ๆ */
+      if (DC_KEY !== askedFor || !$("#dc-tax")) return;
+      var want = norm(o.cust);
+      var hit = (list || []).filter(function(c){ return norm(c.name) === want })[0];
+      if (!hit || !(hit.taxId || hit.taxAddr)) return;
+
+      if (hit.branch) pickOption("#dc-branch", hit.branch);
+      var kept = custFill([
+        ["#dc-tax",   hit.taxId, "เลขผู้เสียภาษี"],
+        ["#dc-tel",   hit.tel,   "โทรศัพท์"],
+        ["#dc-email", hit.email, "อีเมล"]
+      ]);
+
+      /* ที่อยู่ไม่ทับให้เอง — ช่องนี้ถูกเติมที่อยู่ส่งของของออเดอร์ไว้ตั้งแต่เปิดกล่อง
+         ใบกำกับภาษีต้องใช้ที่อยู่จดทะเบียน แต่ใบส่งของต้องใช้ที่อยู่ส่งของ
+         ระบบแยกสองอย่างนี้แทนคนไม่ได้ จึงวางปุ่มไว้ให้กดเอง แล้วบอกว่าของเก่าคืออะไร */
+      var reg = String(hit.taxAddr || "").trim();
+      var hint = $("#dc-addr-hint");
+      if (reg && hint && !$("#dc-reg-addr") && norm(reg) !== norm($("#dc-addr").value)) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "mini"; b.id = "dc-reg-addr";
+        b.style.marginTop = "4px";
+        b.textContent = "ใช้ที่อยู่จดทะเบียนจากใบเก่า";
+        b.onclick = function(){
+          $("#dc-addr").value = reg;
+          this.parentNode.removeChild(this);
+          toast("ใส่ที่อยู่จดทะเบียนจากใบเก่าให้แล้ว");
+        };
+        hint.appendChild(document.createElement("br"));
+        hint.appendChild(b);
+      }
+
+      toast(kept.length
+        ? "ดึงข้อมูลภาษีจากใบเก่าของลูกค้ารายนี้มาให้ · " + kept.join(" กับ ") + " ที่มีอยู่แล้วไม่ถูกทับ"
+        : "ดึงข้อมูลภาษีจากใบเก่าของลูกค้ารายนี้มาให้แล้ว ตรวจอีกครั้งก่อนออกใบ");
+    }, function(){
+      /* หาไม่เจอหรือชีทไม่ตอบ ก็ปล่อยช่องว่างไว้ตามเดิม ไม่ต้องขึ้นคำเตือนให้ตกใจ
+         คนยังพิมพ์เองได้ทุกช่อง และยังค้นด้วยชื่อได้เหมือนเดิม */
+      dcPulled = false;
+    });
+  }
+  if (want !== "cash") dcPullTax();
+  $$("#dc-pick input[name=dctype]").forEach(function(r){
+    r.addEventListener("change", function(){ if (this.value !== "cash") dcPullTax() });
   });
 
   /* เลขผู้เสียภาษีผิดหลักเดียว ลูกค้าเอาใบไปใช้เครดิตภาษีซื้อไม่ได้
