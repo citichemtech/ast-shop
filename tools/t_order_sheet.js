@@ -4588,6 +4588,63 @@ var over65 = [];
 for (var nm65 in fx65.sheets) over65 = over65.concat(fx65.sheets[nm65].overwrittenFormulas);
 eq('ไม่มีช่องสูตรถูกแตะ', over65, []);
 
+/* ------------------- 66ก. สองชีทยาวเท่ากัน = ตันพร้อมกัน ต้องมีทางต่อแถว */
+console.log('\n66ก. ฐานสินค้า เต็ม แต่ สต๊อกคงเหลือ ยาวเท่ากัน — ต้องขยายต่อได้');
+/* 14 ธ.ค. 69 เจ้าของร้านรับสินค้าตัวที่ 152 เข้าระบบไม่ได้ ขึ้นว่า ฐานสินค้า เต็มแล้ว
+   สั่ง growProducts มันบอกให้สั่ง repairStockSheet ก่อน แต่ repairStockSheet
+   แค่ซ่อมสูตรในช่วงเดิม ไม่ได้ต่อแถวให้ยาวขึ้นเลย แถม STOCK_LAST ยังตรึงไว้ที่ 150
+   ทั้งที่ชีทจริงยาวถึงแถว 156 ไปแล้ว — สั่งกี่รอบก็วนกลับมาที่เดิม
+   ไม่มีทางออกในระบบเลยสักทาง นอกจากลากสูตรเองในชีท ซึ่งลากผิดแถวเดียว
+   ยอดสต๊อกจะไปผูกกับสินค้าคนละตัวแบบไม่มีอะไรฟ้อง */
+function lastFormulaRow68(sh, col) {
+  var last = 0;
+  for (var r = DATA_ROW; r <= sh.maxRows; r++) if (sh.cell(r, col).f) last = r;
+  return last;
+}
+var fx68 = FS.build();
+var api68 = FS.load(fx68);
+var stock68 = fx68.sheets['สต๊อกคงเหลือ'];
+var prod68 = fx68.sheets['ฐานสินค้า'];
+
+var before68 = { stock: lastFormulaRow68(stock68, 1), prod: lastFormulaRow68(prod68, 1) };
+eq('ตั้งต้นสองชีทยาวเท่ากันจริง ๆ', before68.stock, before68.prod);
+
+console.log('\n   สภาพที่เจอจริง: growProducts ไปต่อไม่ได้');
+var stuck68 = api68.growProducts();
+truthy2('บอกว่าต้องขยาย สต๊อกคงเหลือ ก่อน', /สต๊อกคงเหลือ/.test(stuck68 || ''));
+eq('และยังไม่ได้ต่อแถวให้ ฐานสินค้า', lastFormulaRow68(prod68, 1), before68.prod);
+
+console.log('\n   growStock ต้องต่อแถวให้ชีทสต๊อกได้จริง');
+var grew68 = api68.growStock();
+var afterStock68 = lastFormulaRow68(stock68, 1);
+truthy2('ชีทสต๊อกยาวขึ้นจริง', afterStock68 > before68.stock);
+truthy2('บอกขั้นต่อไปว่าให้สั่ง growProducts', /growProducts/.test(grew68 || ''));
+/* ชีทนี้ผูกกับ ฐานสินค้า แบบแถวต่อแถว ลอกผิดแถวแล้วยอดจะไปอยู่กับสินค้าคนละตัว
+   โดยตัวเลขยังดูปกติทุกช่อง เป็นอาการที่หาสาเหตุยากที่สุดของชีทนี้ */
+var skew68 = 0;
+for (var r68 = DATA_ROW; r68 <= afterStock68; r68++) {
+  var m68 = /ฐานสินค้า'!\$B(\d+)/.exec(stock68.cell(r68, 2).f || '');
+  if (m68 && Number(m68[1]) !== r68) skew68++;
+}
+eq('ไม่มีแถวไหนชี้ผิดตัวสินค้า', skew68, 0);
+
+console.log('\n   แล้ว growProducts ถึงจะไปต่อได้');
+var go68 = api68.growProducts();
+truthy2('คราวนี้ลากสูตรให้จริง', /ลากสูตรจากแถว/.test(go68 || ''));
+truthy2('ฐานสินค้ายาวขึ้นตาม', lastFormulaRow68(prod68, 1) > before68.prod);
+
+console.log('\n   แถวต้นแบบพังอยู่ ต้องไม่ลอกของพังลงไปทั้งชีท');
+/* ลอกแถวที่ขึ้น #REF! ลงไปอีกร้อยแถว คือการแพร่ของพังให้เต็มชีท
+   ซึ่งแย่กว่าชีทที่สั้นไปเฉย ๆ เพราะซ่อมคืนยากกว่ากันมาก */
+var fx69 = FS.build();
+var stock69 = fx69.sheets['สต๊อกคงเหลือ'];
+var api69 = FS.load(fx69);
+var before69 = lastFormulaRow68(stock69, 1);
+stock69.cell(before69, 3).f = '=#REF!';
+var refuse69 = api69.growStock();
+truthy2('บอกให้ไปสั่ง repairStockSheet ก่อน', /repairStockSheet/.test(refuse69 || ''));
+eq('และไม่ต่อแถวให้เลยสักแถว', lastFormulaRow68(stock69, 1), before69);
+
 /* ------------------- 67. ดูใบก่อนออกเลข ต้องไม่กินเลขและไม่แตะชีท */
 console.log('\n67. ดูตัวอย่างใบก่อนออกเลข — ต้องไม่กินเลขในเล่ม ไม่ลงทะเบียน');
 /* เจ้าของร้าน 17 ก.ย. 69: "ต้องกลับไปแก้อีก" — วันเดียวสามรอบ

@@ -23,7 +23,10 @@ var SLIP_LAST = 3005;  // หลักฐานการชำระเงิน
 var REQ_LAST = 3005;   // คำขอสั่งซื้อจากหน้าเว็บ
 var LINK_LAST = 3005;  // ลิงก์ชำระเงิน รองรับ 3000 ลิงก์
 var MONTH_LAST = 305;  // สรุปเดือน รองรับ 300 แถว = 60 เดือน × 5 ช่องทาง
-var STOCK_LAST = 150;  // ขอบล่างของชีท สต๊อกคงเหลือ ที่ใช้ในสูตรตรวจยอด
+/* ขอบล่างขั้นต่ำของชีท สต๊อกคงเหลือ — เป็น "อย่างน้อยเท่านี้" ไม่ใช่ "แค่เท่านี้"
+   ชีทจริงโตเกินเลขนี้ไปได้ด้วย growStock เวลาจะอ่านหรือซ่อมทั้งชีทให้ใช้ stockLast_()
+   ใช้เลขนี้ตรง ๆ เมื่อไร แถวที่เกิน 150 จะถูกข้ามแบบเงียบ ๆ */
+var STOCK_LAST = 150;
 
 var C_HEAD_BG = '#1f3864';
 var C_HEAD_FG = '#ffffff';
@@ -1663,7 +1666,7 @@ function fixStockRecvTypes_() {
       return;
     }
     cell.setFormula(built);
-    cell.copyTo(s.getRange(DATA_ROW + 1, col, STOCK_LAST - DATA_ROW, 1));
+    cell.copyTo(s.getRange(DATA_ROW + 1, col, stockLast_() - DATA_ROW, 1));
     changed++;
     notes.push('  ' + STOCK_SUM_COLS[col] + ': เพิ่ม ' + words.join(' · '));
   });
@@ -1746,14 +1749,14 @@ function fixStockSumRange_(loud) {
   for (var c2 in STOCK_SUM_COLS) {
     c2 = Number(c2);
     if (c2 > s.getLastColumn()) continue;
-    s.getRange(DATA_ROW, c2).copyTo(s.getRange(DATA_ROW + 1, c2, STOCK_LAST - DATA_ROW, 1));
+    s.getRange(DATA_ROW, c2).copyTo(s.getRange(DATA_ROW + 1, c2, stockLast_() - DATA_ROW, 1));
   }
   SpreadsheetApp.flush();
 
   return { changed: changed,
     text: 'ขยายช่วงแถวในสูตรของ ' + SH.stock.name + ' ' + changed + ' คอลัมน์\n' +
       notes.join('\n') +
-      '\n  (ลากลงครบทุกแถวถึงแถว ' + STOCK_LAST + ' แล้ว)' };
+      '\n  (ลากลงครบทุกแถวถึงแถว ' + stockLast_() + ' แล้ว)' };
 }
 
 /**
@@ -1776,6 +1779,100 @@ function widenRanges_(ss, f) {
     return pre + d1 + c1 + d2 + r1 + ':' + d3 + c2 + d4 + want;
   });
   return { text: text, hits: hits };
+}
+
+/**
+ * ขอบล่างจริงของชีท สต๊อกคงเหลือ
+ *
+ * STOCK_LAST เป็นเลขตายตัว 150 มาตั้งแต่วันแรก แต่ชีทโตเกินนั้นไปแล้ว
+ * (ของจริง 14 ธ.ค. 69 สูตรลงไปถึงแถว 156) ทุกที่ที่ใช้ 150 ตรง ๆ จึงมองไม่เห็น
+ * แถว 151 เป็นต้นไป — ตรวจก็ไม่เจอ ซ่อมก็ไม่ถึง แถวท้าย ๆ พังได้โดยไม่มีอะไรฟ้อง
+ * ซึ่งเป็นอาการที่เงียบที่สุดในชีทนี้ เพราะตัวเลขยังโชว์ครบทุกช่อง
+ *
+ * ใช้ค่าที่มากกว่าเสมอ ชีทที่ยังสั้นกว่า 150 จึงยังถูกซ่อมเต็มช่วงเหมือนเดิม
+ */
+function stockLast_() {
+  return Math.max(STOCK_LAST, formulaLimit_('stock'));
+}
+
+/**
+ * ขยายชีท สต๊อกคงเหลือ ให้มีที่ว่างรอสินค้าใหม่
+ *
+ * ทำไมต้องมี: growProducts ขยาย ฐานสินค้า ได้ไม่เกินความยาวของ สต๊อกคงเหลือ
+ * ซึ่งถูกต้องแล้ว เพราะสินค้าที่ไม่มีแถวสต๊อกรองรับ คือสินค้าที่ขายแล้วของไม่ถูกตัด
+ * แต่กลับไม่มีฟังก์ชันไหนขยาย สต๊อกคงเหลือ ได้เลยสักตัว — repairStockSheet
+ * แค่ซ่อมสูตรในช่วงเดิม ไม่ได้ต่อแถว พอสองชีทยาวเท่ากันจึงตันพร้อมกันทั้งคู่
+ * แล้วรับสินค้าตัวใหม่เข้าระบบไม่ได้อีกเลย — เกิดขึ้นจริง 14 ธ.ค. 69
+ * ตอนฐานสินค้าเต็มที่สินค้า 151 ตัว โดยไม่มีทางออกนอกจากลากสูตรเองในชีท
+ *
+ * ลอกจากแถวสูตรสุดท้าย ไม่ใช่จากแถว 6 เพราะชีทนี้ผูกกับ ฐานสินค้า แบบแถวต่อแถว
+ * (แถว 20 ต้องชี้ ฐานสินค้า แถว 20) ลอกจากแถวสุดท้ายแล้วเลขแถวจะวิ่งต่อให้เอง
+ * ลอกจากแถว 6 ลงมาท้ายชีทจะได้แถวที่ชี้ผิดตัวสินค้าทั้งแถบ ซึ่งไม่มีอะไรฟ้อง
+ *
+ * @param {number} rows จำนวนแถวที่จะต่อเพิ่ม เว้นว่าง = 50 (สูงสุด 500 ต่อครั้ง)
+ */
+function growStock(rows) {
+  requireStaff_();
+  var s = sheet_('stock');
+  var cfg = SH.stock;
+  var cols = s.getLastColumn();
+  var from = formulaLimit_('stock');
+
+  if (from < DATA_ROW) {
+    var none = 'ชีท ' + cfg.name + ' ไม่มีแถวไหนมีสูตรเลย — ต้องสั่ง setup ก่อน';
+    Logger.log(none);
+    return none;
+  }
+
+  /* แถวที่จะใช้เป็นต้นแบบต้องสมบูรณ์ก่อน ลอกแถวที่พังลงไปอีกร้อยแถว
+     คือการแพร่ของพังให้เต็มชีท ซึ่งแย่กว่าชีทที่สั้นไปเฉย ๆ */
+  var tmpl = s.getRange(from, 1, 1, cols);
+  var f = tmpl.getFormulas()[0];
+  if (f.join('').indexOf('#REF') > -1) {
+    var broken = 'แถว ' + from + ' ของชีท ' + cfg.name + ' ขึ้น #REF! ' +
+      'จึงใช้เป็นต้นแบบไม่ได้ — ต้องสั่ง repairStockSheet ก่อน';
+    Logger.log(broken);
+    return broken;
+  }
+  var hasFormula = false;
+  for (var c in STOCK_ROW6) {
+    c = Number(c);
+    if (c > cols) continue;
+    if (String(f[c - 1] || '').charAt(0) === '=') { hasFormula = true; break; }
+  }
+  if (!hasFormula) {
+    var flatRow = 'แถว ' + from + ' ของชีท ' + cfg.name + ' ไม่เหลือสูตรสักช่อง ' +
+      '(น่าจะถูกพิมพ์ทับ) — ต้องสั่ง repairStockSheet ก่อน';
+    Logger.log(flatRow);
+    return flatRow;
+  }
+
+  var add = Math.floor(Number(rows));
+  if (!(add > 0)) add = 50;
+  add = Math.min(add, 500);
+
+  var want = from + add;
+  if (s.getMaxRows() < want) s.insertRowsAfter(s.getMaxRows(), want - s.getMaxRows());
+  tmpl.copyTo(s.getRange(from + 1, 1, add, cols));
+  SpreadsheetApp.flush();
+  LIMIT_CACHE_ = {}; FOOTER_CACHE_ = {};
+
+  var now = formulaLimit_('stock');
+  var msg = 'ชีท ' + cfg.name + ': ลากสูตรจากแถว ' + from + ' ลงถึงแถว ' + now +
+    ' (เพิ่มที่ว่างอีก ' + (now - from) + ' แถว)';
+  if (now < want) {
+    msg += '\n⚠ ได้ไม่ถึงแถว ' + want + ' ที่ตั้งใจไว้ — เปิดชีทดูว่าแถวท้าย ๆ ติดอะไรอยู่';
+  }
+
+  /* ขยายชีทนี้อย่างเดียวยังรับสินค้าใหม่ไม่ได้ ฐานสินค้า ยังสั้นเท่าเดิม
+     ต้องบอกขั้นต่อไปให้ครบตรงนี้ ไม่ใช่ปล่อยให้ไปเจอ error เดิมซ้ำอีกรอบ */
+  var prodLimit = formulaLimit_('prod');
+  if (now > prodLimit) {
+    msg += '\n\nยังไม่จบแค่นี้ — ชีท ' + SH.prod.name + ' ยังมีสูตรถึงแถว ' + prodLimit +
+      ' เท่าเดิม\nสั่ง growProducts ต่ออีกหนึ่งครั้ง แล้วทำตามที่มันบอกต่อจากนั้น';
+  }
+  Logger.log(msg);
+  return msg;
 }
 
 function repairStockSheet() {
@@ -1826,7 +1923,7 @@ function repairStockSheet() {
     return okMsg;
   }
 
-  tmpl.copyTo(s.getRange(DATA_ROW + 1, 1, STOCK_LAST - DATA_ROW, cols));
+  tmpl.copyTo(s.getRange(DATA_ROW + 1, 1, stockLast_() - DATA_ROW, cols));
   SpreadsheetApp.flush();
   var after = countRef_(s, cols), skewAfter = countSkew_(s);
 
@@ -1855,7 +1952,7 @@ function repairStockSheet() {
  * เพียงแต่เป็นยอดสต๊อกของสินค้าคนละตัว ไม่มีอะไรฟ้องเลยสักอย่าง
  */
 function countSkew_(s) {
-  var f = s.getRange(DATA_ROW, 2, STOCK_LAST - DATA_ROW + 1, 1).getFormulas();
+  var f = s.getRange(DATA_ROW, 2, stockLast_() - DATA_ROW + 1, 1).getFormulas();
   var n = 0;
   for (var i = 0; i < f.length; i++) {
     var m = /ฐานสินค้า'!\$B(\d+)/.exec(f[i][0] || '');
@@ -1871,7 +1968,7 @@ function countSkew_(s) {
  * แต่ช่อง "คงเหลือ" ที่เป็นเลขนิ่งแปลว่าขายของแล้วสต๊อกไม่ลด ซึ่งคือหัวใจของทั้งระบบ
  */
 function countFlat_(s, cols) {
-  var last = STOCK_LAST;
+  var last = stockLast_();
   var f = s.getRange(DATA_ROW, 1, last - DATA_ROW + 1, cols).getFormulas();
   var v = s.getRange(DATA_ROW, 1, last - DATA_ROW + 1, cols).getValues();
   var n = 0;
@@ -1887,7 +1984,7 @@ function countFlat_(s, cols) {
 }
 
 function countRef_(s, cols) {
-  var f = s.getRange(DATA_ROW, 1, STOCK_LAST - DATA_ROW + 1, cols).getFormulas();
+  var f = s.getRange(DATA_ROW, 1, stockLast_() - DATA_ROW + 1, cols).getFormulas();
   var n = 0;
   for (var i = 0; i < f.length; i++) {
     for (var j = 0; j < f[i].length; j++) if (f[i][j].indexOf('#REF') > -1) n++;
@@ -1905,10 +2002,13 @@ function repairSummaryRange_() {
   var cell = s.getRange('B23');
   var f = String(cell.getFormula() || '');
   var m = f.match(/COUNTA\('ฐานสินค้า'!\$B\$6:\$B\$(\d+)\)/);
-  if (!m || Number(m[1]) >= STOCK_LAST) return '';
+  /* ช่องนี้นับแถวของ ฐานสินค้า จึงต้องวิ่งตามความยาวของชีทนั้น
+     ไม่ใช่ของ สต๊อกคงเหลือ และไม่ใช่เลขตายตัว 150 ที่ชีทโตแซงไปแล้ว */
+  var want = Math.max(STOCK_LAST, formulaLimit_('prod'));
+  if (!m || Number(m[1]) >= want) return '';
   cell.setFormula('=COUNTA(' + sheetRef_(ss_(), SH.prod.name) +
-    '!$B$6:$B$' + STOCK_LAST + ')');
-  return ' · ขยายช่วงนับ SKU ในชีท สรุปยอดขาย จากแถว ' + m[1] + ' เป็น ' + STOCK_LAST;
+    '!$B$6:$B$' + want + ')');
+  return ' · ขยายช่วงนับ SKU ในชีท สรุปยอดขาย จากแถว ' + m[1] + ' เป็น ' + want;
 }
 
 /* -------------------------------------------------------------- ตั้งค่าแอป */
