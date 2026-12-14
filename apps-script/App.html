@@ -928,6 +928,8 @@ function save(){
     date: $("#f-date").value, channel: $("#f-channel").value,
     cust: $("#f-cust").value.trim(), tel: $("#f-tel").value.trim(),
     addr: $("#f-addr").value.trim(),
+    email: $("#f-email") ? $("#f-email").value.trim() : "",
+    taxId: $("#f-tax") ? $("#f-tax").value.replace(/[^\d]/g, "") : "",
     carrier: $("#f-carrier").value, track: $("#f-track").value.trim(),
     vat: vatOn(), vatMode: vatMode(),
     discount: Number($("#f-disc").value)||0,
@@ -1003,9 +1005,14 @@ function orderFromForm_(payload, r){
 }
 
 function resetForm(){
-  ["f-cust","f-tel","f-addr","f-track","f-note","f-addr-find"].forEach(function(id){
+  ["f-cust","f-tel","f-addr","f-track","f-note","f-addr-find",
+   "f-email","f-tax"].forEach(function(id){
     if ($("#"+id)) $("#"+id).value="";
   });
+  if ($("#f-taxmsg")) {
+    $("#f-taxmsg").textContent = "ใส่ไว้ตอนนี้ ตอนออกใบกำกับภาษีจะถูกเติมให้เอง ไม่ต้องพิมพ์ซ้ำ";
+    $("#f-taxmsg").style.color = "";
+  }
   if ($("#f-addr-hit")) $("#f-addr-hit").innerHTML = "";
   if ($("#f-cust-hit")) $("#f-cust-hit").innerHTML = "";
   /* บันทึกใบนี้แล้ว รายชื่อลูกค้าที่จำไว้เก่าไปหนึ่งใบ โหลดใหม่ตอนพิมพ์ครั้งหน้า
@@ -2780,7 +2787,10 @@ function openDoc(o, preType){
     +'<input id="dc-name" autocomplete="off" value="'+esc(memo.name||o.cust||"")+'">'
     +'<div id="dc-name-hit" class="thhit"></div></div>'
     +'<div class="fld"><label>เลขประจำตัวผู้เสียภาษี 13 หลัก</label>'
-    +'<input id="dc-tax" inputmode="numeric" maxlength="17" value="'+esc(memo.taxId||"")+'">'
+    /* o.taxId / o.email คือสิ่งที่คนคีย์จดไว้ตั้งแต่ตอนรับออเดอร์
+       มาก่อนการไปถามชีท เพราะเป็นค่าที่ผูกกับใบนี้โดยตรง ไม่ใช่ค่าเฉลี่ยของลูกค้า
+       (ลูกค้ารายเดียวกันอาจออกใบในนามคนละนิติบุคคลได้ เช่นสาขากับสำนักงานใหญ่) */
+    +'<input id="dc-tax" inputmode="numeric" maxlength="17" value="'+esc(memo.taxId||o.taxId||"")+'">'
     +'<div class="hint" id="dc-taxmsg">เว้นว่างได้ถ้าลูกค้าเป็นบุคคลธรรมดาไม่ขอใบกำกับภาษี</div></div>'
     +'<div class="two"><div class="fld"><label>สำนักงานใหญ่ / สาขา</label>'
     +'<select id="dc-branch"><option>สำนักงานใหญ่</option><option>สาขา</option><option></option></select></div>'
@@ -2790,7 +2800,7 @@ function openDoc(o, preType){
     +'<div class="hint" id="dc-addr-hint">ที่อยู่จดทะเบียนของลูกค้า อาจไม่ใช่ที่อยู่ที่ส่งของ</div></div>'
     +'<div class="two"><div class="fld"><label>โทรศัพท์</label>'
     +'<input id="dc-tel" value="'+esc(memo.tel||o.tel||"")+'"></div>'
-    +'<div class="fld"><label>อีเมล</label><input id="dc-email" value="'+esc(memo.email||"")+'"></div></div>'
+    +'<div class="fld"><label>อีเมล</label><input id="dc-email" value="'+esc(memo.email||o.email||"")+'"></div></div>'
     +'<div class="two"><div class="fld"><label>เงื่อนไขการชำระเงิน</label>'
     +'<select id="dc-terms"><option>เงินสด</option><option>โอนเงิน</option>'
     +'<option>เก็บเงินปลายทาง</option><option>เครดิต 30 วัน</option></select></div>'
@@ -3353,6 +3363,27 @@ function taxIdOk(v){
   var sum=0;
   for(var i=0;i<12;i++) sum += Number(t.charAt(i))*(13-i);
   return (11-(sum%11))%10 === Number(t.charAt(12));
+}
+
+/* คำเตือนใต้ช่องเลขผู้เสียภาษีในหน้าคีย์ออเดอร์
+   กฎเดียวกับช่องในหน้าออกเอกสาร เขียนไว้ที่เดียวแล้วเรียกใช้ทั้งสองที่ไม่ได้
+   เพราะอีกฝั่งผูกกับ #dc-taxmsg ของกล่องที่เปิดเป็นครั้ง ๆ — แต่ข้อความต้องตรงกัน
+   ไม่งั้นเลขชุดเดียวกันจะถูกบอกว่าถูกที่หนึ่ง ผิดอีกที่หนึ่ง */
+function taxTick(){
+  var el = $("#f-tax"), m = $("#f-taxmsg");
+  if(!el || !m) return;
+  var t = el.value.replace(/[^\d]/g, "");
+  if(!t){
+    m.textContent = "ใส่ไว้ตอนนี้ ตอนออกใบกำกับภาษีจะถูกเติมให้เอง ไม่ต้องพิมพ์ซ้ำ";
+    m.style.color = ""; return;
+  }
+  if(t.length < 13){
+    m.textContent = "ยังไม่ครบ 13 หลัก (พิมพ์แล้ว " + t.length + ")";
+    m.style.color = "var(--amber)"; return;
+  }
+  if(taxIdOk(t)){ m.textContent = "✓ เลขถูกต้อง"; m.style.color = "var(--green)" }
+  else { m.textContent = "⚠ เลขนี้ไม่ผ่านการตรวจ ลองทานอีกครั้ง ถ้าผิดลูกค้าใช้ใบไม่ได้";
+         m.style.color = "var(--red)" }
 }
 
 /* --------------------------------------------- แก้รายการสินค้าของออเดอร์ที่คีย์แล้ว
@@ -5536,6 +5567,10 @@ function repeatOrder(o){
   set("f-cust", o.cust);
   set("f-tel",  o.tel);
   set("f-addr", o.addr);
+  /* ลูกค้าคนเดิม เลขภาษีกับอีเมลย่อมเป็นของเดิม — ไม่ต้องให้พิมพ์ใหม่ */
+  set("f-email", o.email);
+  set("f-tax",   o.taxId);
+  taxTick();
   /* เลขพัสดุกับหมายเหตุของใบเก่าไม่เกี่ยวกับใบใหม่ ต้องไม่ติดมาด้วย */
   $("#f-track").value = "";
   $("#f-note").value  = "";
@@ -7224,8 +7259,18 @@ document.addEventListener("DOMContentLoaded", function(){
   ordSearchInit();
   bindCustFind("#f-cust", "#f-cust-hit", function(c){
     $("#f-cust").value = c.name;
-    custToast(custFill([["#f-tel", c.tel, "เบอร์โทร"], ["#f-addr", c.addr || c.taxAddr, "ที่อยู่"]]));
+    custToast(custFill([
+      ["#f-tel",   c.tel,                "เบอร์โทร"],
+      ["#f-addr",  c.addr || c.taxAddr,  "ที่อยู่"],
+      ["#f-email", c.email,              "อีเมล"],
+      ["#f-tax",   c.taxId,              "เลขผู้เสียภาษี"]
+    ]));
+    taxTick();
   });
+  /* เลขผิดหลักเดียว ลูกค้าเอาใบไปใช้เครดิตภาษีซื้อไม่ได้ และกว่าจะรู้ก็ตอนใบออกไปแล้ว
+     เตือนตอนพิมพ์เลย แต่ไม่บล็อก เพราะลูกค้าบุคคลธรรมดาไม่มีเลขนี้
+     และคนคีย์อาจรู้แค่บางส่วนตอนรับออเดอร์ — ใช้กฎเดียวกับช่องในหน้าออกเอกสาร */
+  if ($("#f-tax")) $("#f-tax").addEventListener("input", taxTick);
   $("#btn-add").onclick   = function(){ addItem(); recalc() };
   $("#btn-back").onclick  = backSolve;
   $("#btn-parse").onclick = doParse;

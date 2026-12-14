@@ -743,6 +743,11 @@ stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><path d='M9 5l7 
           <div id="f-cust-hit" class="thhit"></div>
           <div class="hint">พิมพ์ชื่อลูกค้าเก่า แล้วกดเลือก ระบบจะเติมเบอร์กับที่อยู่ครั้งล่าสุดให้</div></div>
         <div class="fld"><label data-en="1"><span class="li">📞</span><span class="lt"><b>เบอร์โทร</b><em>Phone</em></span></label><input id="f-tel" inputmode="tel"></div>
+        <!-- ลูกค้าที่ขอใบกำกับภาษี ให้จดเลขกับอีเมลไว้ตั้งแต่ตอนรับออเดอร์
+             ตอนออกใบทีหลังจะได้ไม่ต้องนั่งพิมพ์เลข 13 หลักใหม่ทุกครั้ง -->
+        <div class="fld"><label data-en="1"><span class="li">✉️</span><span class="lt"><b>อีเมล</b><em>Email</em></span></label><input id="f-email" inputmode="email" autocomplete="off" placeholder="ไว้ส่งใบกำกับภาษี (ใส่ทีหลังได้)"></div>
+        <div class="fld"><label data-en="1"><span class="li">🧾</span><span class="lt"><b>เลขผู้เสียภาษี 13 หลัก</b><em>Tax ID</em></span></label><input id="f-tax" inputmode="numeric" maxlength="17" autocomplete="off">
+          <div class="hint" id="f-taxmsg">ใส่ไว้ตอนนี้ ตอนออกใบกำกับภาษีจะถูกเติมให้เอง ไม่ต้องพิมพ์ซ้ำ</div></div>
         <div class="fld"><label>ที่อยู่จัดส่ง</label><textarea id="f-addr" rows="3"></textarea>
           <input id="f-addr-find" placeholder="พิมพ์ตำบล อำเภอ จังหวัด หรือรหัสไปรษณีย์ แล้วเลือก">
           <div id="f-addr-hit" class="thhit"></div></div>

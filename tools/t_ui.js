@@ -6608,6 +6608,88 @@ var SAMPLE = `🧾 สรุปคำสั่งซื้อ
   await page.evaluate(function () { closeModal() });
   await page.waitForTimeout(200);
 
+  console.log('\n   §48ก หน้าคีย์ออเดอร์ต้องมีช่องอีเมลกับเลขผู้เสียภาษี');
+  /* 14 ธ.ค. 69 เจ้าของร้าน: "ลูกค้าที่ให้ออกใบแวต ต้องมานั่งคีย์ทีหลัง"
+     ของเดิมจดเลขภาษีไว้ตอนรับออเดอร์ไม่ได้เลย ต้องรอไปพิมพ์ตอนออกใบ
+     ซึ่งเป็นตอนที่รีบที่สุด และเลขผิดหลักเดียวลูกค้าใช้เครดิตภาษีซื้อไม่ได้ */
+  await page.evaluate(function () { closeModal() });
+  await page.waitForTimeout(200);
+  await page.evaluate(function () { go('new') });
+  await page.waitForTimeout(500);
+
+  var has48 = await page.evaluate(function () {
+    return { email: !!$('#f-email'), tax: !!$('#f-tax'), msg: !!$('#f-taxmsg') };
+  });
+  truthy('มีช่องอีเมลในหน้าคีย์ออเดอร์', has48.email);
+  truthy('มีช่องเลขผู้เสียภาษีในหน้าคีย์ออเดอร์', has48.tax);
+
+  console.log('\n   เลขผิดต้องเตือนตั้งแต่ตอนพิมพ์ ไม่ใช่ไปรู้ตอนใบออกไปแล้ว');
+  var tick48 = await page.evaluate(async function () {
+    function type(v) {
+      var el = $('#f-tax');
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return $('#f-taxmsg').textContent;
+    }
+    var part = type('01055');
+    var bad  = type('1111111111111');
+    var good = type('0105500000003');   /* ผ่านสูตรตรวจเลข 13 หลัก */
+    var none = type('');
+    return { part: part, bad: bad, good: good, none: none };
+  });
+  truthy('ยังไม่ครบ 13 หลัก บอกว่าพิมพ์ไปกี่ตัวแล้ว', /5/.test(tick48.part));
+  truthy('เลขที่ไม่ผ่านการตรวจ ต้องเตือน', /ไม่ผ่านการตรวจ/.test(tick48.bad));
+  truthy('เลขถูกต้อง ต้องบอกว่าถูก', /ถูกต้อง/.test(tick48.good));
+  truthy('ล้างช่องแล้วกลับไปเป็นคำอธิบายตามเดิม', /ไม่ต้องพิมพ์ซ้ำ/.test(tick48.none));
+
+  console.log('\n   กดบันทึกแล้วสองค่านี้ต้องถูกส่งขึ้นชีทจริง');
+  var sent48 = await page.evaluate(async function () {
+    $('#f-cust').value = 'บริษัท ทดสอบภาษี จำกัด';
+    $('#f-email').value = '  billing@example.co.th ';
+    $('#f-tax').value = '0-1055-00000-00-1';
+    var before = (window.SENT || []).length;
+    /* ของจริงต้องมีสินค้าอย่างน้อยหนึ่งบรรทัดถึงจะกดบันทึกผ่าน */
+    var sku = $('.i-sku');
+    if (sku) {
+      sku.value = (CFG.products[0] || {}).sku || '';
+      sku.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    var qty = $('.i-qty');
+    if (qty) { qty.value = '1'; qty.dispatchEvent(new Event('input', { bubbles: true })) }
+    $('#btn-save').click();
+    await new Promise(function (r) { setTimeout(r, 900) });
+    var list = window.SENT || [];
+    return list.length > before ? list[list.length - 1] : null;
+  });
+  truthy('กดบันทึกแล้วมีของส่งขึ้นชีทจริง', !!sent48);
+  eq('อีเมลถูกส่งไปแบบตัดช่องว่างแล้ว', sent48 && sent48.email, 'billing@example.co.th');
+  /* ขีดคั่นที่คนพิมพ์มาไม่ใช่ส่วนหนึ่งของเลข ถ้าส่งไปทั้งขีด
+     ตอนเทียบกับเลขที่เคยให้ไว้จะกลายเป็นคนละเลขกันทันที */
+  eq('เลขภาษีส่งไปเฉพาะตัวเลข', sent48 && sent48.taxId, '0105500000001');
+
+  console.log('\n   §48ข ออกใบกำกับภาษี ต้องหยิบเลขที่คีย์ไว้ตอนรับออเดอร์มาใช้');
+  /* จุดนี้คือเหตุผลทั้งหมดของช่องสองช่องนั้น ถ้าคีย์ไว้แล้วยังต้องพิมพ์ใหม่อยู่ดี
+     ก็เท่ากับเพิ่มงานให้คนคีย์เปล่า ๆ */
+  var doc48 = await page.evaluate(async function () {
+    /* ล้างของที่เครื่องจำไว้ก่อน จะได้วัดว่ามาจากตัวออเดอร์จริง ๆ */
+    for (var i = localStorage.length - 1; i >= 0; i--) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf('ast-tax-') === 0) localStorage.removeItem(k);
+    }
+    openDoc({
+      no: 'AST-26-9001', cust: 'บริษัท ทดสอบภาษี จำกัด',
+      addr: '1 ถนนทดสอบ', tel: '021112222',
+      taxId: '0105500000001', email: 'billing@example.co.th',
+      vat: 'รับ VAT', items: [], date: '2026-12-14'
+    }, 'rec');
+    await new Promise(function (r) { setTimeout(r, 400) });
+    return { tax: $('#dc-tax').value, email: $('#dc-email').value };
+  });
+  eq('เลขภาษีขึ้นให้เองจากที่คีย์ไว้ตอนรับออเดอร์', doc48.tax, '0105500000001');
+  eq('อีเมลก็ขึ้นให้เอง', doc48.email, 'billing@example.co.th');
+  await page.evaluate(function () { closeModal() });
+  await page.waitForTimeout(200);
+
   console.log('\n21. ความสะอาดของหน้าเว็บ');
   eq('ไม่มี javascript error เลย', errors, []);
 

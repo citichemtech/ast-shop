@@ -570,6 +570,10 @@ function readOrders_(opts) {
         carrier: String(hv[i][SH.head.IN.carrier - 1] || ''),
         track: String(hv[i][SH.head.IN.track - 1] || ''),
         vat: String(hv[i][SH.head.IN.vat - 1] || ''),
+        /* ออเดอร์เก่าที่คีย์ก่อนมีสองช่องนี้จะได้ค่าว่าง ซึ่งแปลว่า "ไม่รู้"
+           ไม่ใช่ "ลูกค้าไม่มีเลขภาษี" — หน้าออกเอกสารจึงยังไปถามชีทต่อได้ */
+        email: String(hv[i][SH.head.IN.email - 1] || ''),
+        taxId: String(hv[i][SH.head.IN.taxId - 1] || '').replace(/[^\d]/g, ''),
         discount: Number(hv[i][SH.head.IN.discount - 1] || 0),
         ship: Number(hv[i][SH.head.IN.ship - 1] || 0),
         status: String(hv[i][SH.head.IN.status - 1] || ''),
@@ -3359,10 +3363,13 @@ function customerMap_() {
   var hLast = formulaLimit_('head');
   if (hLast >= DATA_ROW) {
     var H = SH.head.IN;
-    /* อ่านถึงช่องสถานะ (Q) ไม่ใช่แค่ที่อยู่ เพราะหน้าลูกค้าต้องตอบให้ได้ว่า
-       ใครซื้อไปเท่าไร กำไรเท่าไร และค้างอยู่กี่ใบ — ถ้าไม่อ่านทีเดียวตรงนี้
-       ต้องยิงชีทซ้ำอีกรอบต่อลูกค้าหนึ่งคน ซึ่งช้ากว่ากันมาก */
-    var hv = hs.getRange(DATA_ROW, 1, hLast - DATA_ROW + 1, H.status).getValues();
+    /* อ่านยาวถึงช่องเลขผู้เสียภาษี (AC) ไม่ใช่แค่ที่อยู่ เพราะหน้าลูกค้าต้องตอบให้ได้ว่า
+       ใครซื้อไปเท่าไร กำไรเท่าไร ค้างอยู่กี่ใบ และเลขภาษีกับอีเมลของเขาคืออะไร
+       ถ้าไม่อ่านทีเดียวตรงนี้ ต้องยิงชีทซ้ำอีกรอบต่อลูกค้าหนึ่งคน ซึ่งช้ากว่ากันมาก
+
+       เดิมอ่านแค่ถึงช่องสถานะ (Q) สองช่องท้ายจึงไม่เคยถูกอ่านเลย ผลคือเลขภาษี
+       ที่คนอุตส่าห์คีย์ไว้ตอนรับออเดอร์ ไม่ถูกเอามาใช้จนกว่าจะออกใบไปแล้วหนึ่งใบ */
+    var hv = hs.getRange(DATA_ROW, 1, hLast - DATA_ROW + 1, SH.head.width).getValues();
     for (var i = 0; i < hv.length; i++) {
       var name = String(hv[i][H.cust - 1] || '').trim();
       if (!name) continue;
@@ -3372,6 +3379,10 @@ function customerMap_() {
       c.n++;
       put(c, 'tel', tel_(hv[i][H.tel - 1]));
       put(c, 'addr', hv[i][H.addr - 1]);
+      /* ลูกค้าที่เคยคีย์เลขภาษีไว้ตอนรับออเดอร์ แต่ยังไม่เคยออกใบกำกับภาษีให้
+         ต้องหาเจอด้วย ไม่งั้นข้อมูลที่อุตส่าห์จดไว้ก็ไม่ถูกเอามาใช้สักครั้ง */
+      put(c, 'email', hv[i][H.email - 1]);
+      put(c, 'taxId', hv[i][H.taxId - 1]);
 
       /* ใบที่ยกเลิกหรือตีกลับ ของกลับเข้าสต๊อกไปแล้ว ไม่ใช่ยอดซื้อของลูกค้า
          ถ้านับรวม ลูกค้าที่สั่งแล้วยกเลิกทุกใบจะขึ้นเป็นลูกค้าชั้นดี */
@@ -3626,6 +3637,11 @@ function planOrder_(p, email) {
     date: date, channel: channel, cust: cust,
     tel: String(p.tel || '').trim(),
     addr: String(p.addr || '').trim(),
+    /* ไม่บล็อกถ้าเลขไม่ครบ 13 หลัก เพราะลูกค้าบุคคลธรรมดาไม่มีเลขนี้
+       และคนคีย์อาจรู้แค่บางส่วนตอนรับออเดอร์ หน้าจอเตือนให้แล้วตอนพิมพ์
+       แต่ต้องเก็บเฉพาะตัวเลข ขีดกับเว้นวรรคที่ลูกค้าพิมพ์มาไม่ใช่ส่วนหนึ่งของเลข */
+    email: String(p.email || '').trim().slice(0, 120),
+    taxId: String(p.taxId || '').replace(/[^\d]/g, '').slice(0, 13),
     carrier: carrier, track: String(p.track || '').trim(),
     vat: vat,
     discount: numOr0_(p.discount), ship: numOr0_(p.ship),
@@ -3877,6 +3893,7 @@ function commitOrder_(plan) {
       vat: plan.vat, discount: plan.discount, ship: plan.ship,
       status: plan.status, staff: plan.staff, note: plan.note,
       fee: plan.fee, shipCost: plan.shipCost,
+      email: plan.email, taxId: plan.taxId,
       /* เวลาที่กดบันทึกจริง ระบบเขียนเอง ไม่รับจากฝั่งหน้าจอ
          ถ้ารับจากหน้าจอ เวลาจะเป็นของนาฬิกาเครื่องที่คีย์ ซึ่งเพี้ยนได้และแก้ได้ */
       keyedAt: new Date()
