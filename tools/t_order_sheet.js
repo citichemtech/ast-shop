@@ -4473,6 +4473,12 @@ for (var r64 = DATA_ROW; r64 <= lim64; r64++) {
     prod64.cell(r64, api64.SH.prod.IN.sku).v = 'FILL-' + r64;
   }
 }
+function formulaLimit64(name) {
+  var sh = fx64.sheets[name];
+  var last = 0;
+  for (var r = DATA_ROW; r <= sh.maxRows; r++) if (sh.cell(r, 1).f) last = r;
+  return last;
+}
 var msg64 = throws('ฐานสินค้าเต็มแล้วต้องไม่บันทึกครึ่ง ๆ กลาง ๆ', function () {
   api64.createOrder(order({
     items: [{ free: true, name: 'ของซื้อมาขายไปชิ้นใหม่', qty: 1, price: 100, cost: 60 }]
@@ -4481,6 +4487,14 @@ var msg64 = throws('ฐานสินค้าเต็มแล้วต้อ
 truthy2('บอกชื่อฟังก์ชันที่กดแก้ได้เลย', /growProducts/.test(msg64 || ''));
 truthy2('ไม่สั่งให้ไปลากสูตรเองในชีท', !/ลากสูตรลงเพิ่มก่อน/.test(msg64 || ''));
 truthy2('บอกด้วยว่าข้อมูลในฟอร์มยังอยู่', /ยังอยู่ครบ/.test(msg64 || ''));
+/* 14 ธ.ค. 69 เจ้าของร้านทำตามข้อความนี้แล้ววนอยู่สามรอบ เพราะ growProducts
+   ขยาย ฐานสินค้า ได้ไม่เกินความยาวของ สต๊อกคงเหลือ พอสองชีทยาวเท่ากัน
+   มันก็บอกให้ไปสั่ง repairStockSheet ซึ่งต่อแถวไม่เป็น แล้วเด้งกลับมาที่เดิม
+   ข้อความที่บอกชื่อฟังก์ชันถูกแต่ผิดลำดับ แย่กว่าข้อความที่ไม่บอกอะไรเลย */
+var short64 = formulaLimit64('สต๊อกคงเหลือ') <= formulaLimit64('ฐานสินค้า');
+truthy2('สองชีทยาวเท่ากัน = ต้องบอกให้สั่ง growStock ก่อน',
+  !short64 || /growStock[\s\S]*growProducts/.test(msg64 || ''));
+truthy2('ไม่สั่ง repairStockSheet ซึ่งต่อแถวไม่เป็น', !/repairStockSheet/.test(msg64 || ''));
 
 console.log('\n   ล้มแล้วต้องไม่เหลือออเดอร์ครึ่งใบ');
 eq('ไม่มีหัวบิลงอกขึ้นมา', rowsWith(fx64.sheets['ออเดอร์_หัวบิล'], 1), []);
