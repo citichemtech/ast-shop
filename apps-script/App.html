@@ -1068,6 +1068,11 @@ function showPreview(d){
         + row("ชื่อลูกค้า",d.cust)
         + row("เบอร์โทร",d.tel)
         + row("ที่อยู่",addr)
+        /* สองแถวนี้เป็นแถวเสริม ไม่นับเข้า "อ่านได้ x จาก y ช่อง"
+           เพราะลูกค้าส่วนใหญ่ไม่ได้ขอใบกำกับภาษี ถ้านับรวมทุกใบ
+           ตัวเลขจะดูเหมือนอ่านพลาดตลอดเวลา ทั้งที่ไม่มีอะไรให้อ่าน */
+        + row("อีเมล",d.email,true)
+        + row("เลขผู้เสียภาษี",d.taxId,true)
         + row("ค่าจัดส่ง",d.ship===undefined?"":d.ship,true)
         + row("ยอดสินค้า",d.amt===undefined?"":d.amt,true);
 
@@ -1099,6 +1104,12 @@ function applyParsed(d, addr){
   set("f-cust", d.cust);
   set("f-tel",  d.tel);
   set("f-addr", addr);
+  /* ลูกค้าส่งเลขภาษีมาในแชทแล้ว ต้องไม่ต้องมานั่งพิมพ์ซ้ำอีกรอบ
+     ไม่ไปแตะช่อง VAT ให้เอง เพราะโหมดภาษีเปลี่ยนวิธีคิดเงินทั้งใบ
+     ซึ่งเป็นเรื่องที่คนคีย์ต้องเป็นคนตัดสิน ไม่ใช่ตัวอ่านข้อความ */
+  set("f-email", d.email);
+  set("f-tax",   d.taxId);
+  if (typeof taxTick === "function") taxTick();
   /* ค่าส่งที่ลูกค้าตกลงไว้ในแชท ชนะค่าที่ระบบแนะนำเสมอ */
   if(d.ship!==undefined && d.ship!==""){ $("#f-ship").value=d.ship; $("#f-ship").dataset.touched="1" }
   if(d.carrier) pickOption("#f-carrier", d.carrier);
@@ -1111,7 +1122,9 @@ function applyParsed(d, addr){
   $("#pv-slot").innerHTML="";
   recalc();
   var miss=(d.items||[]).length - its.length;
-  toast(miss ? ("ใส่ให้แล้ว · ยังจับคู่สินค้าไม่ได้ "+miss+" รายการ ต้องเลือกเอง") : "ใส่ข้อมูลให้แล้ว ตรวจอีกครั้งก่อนบันทึก");
+  if (miss) toast("ใส่ให้แล้ว · ยังจับคู่สินค้าไม่ได้ "+miss+" รายการ ต้องเลือกเอง");
+  else if (d.taxId) toast("ใส่ข้อมูลให้แล้ว · ลูกค้าขอใบกำกับภาษี อย่าลืมตั้งช่องภาษีให้ถูก");
+  else toast("ใส่ข้อมูลให้แล้ว ตรวจอีกครั้งก่อนบันทึก");
 }
 function pickOption(sel, want){
   var s=$(sel), w=String(want||"").toLowerCase();
