@@ -7237,7 +7237,7 @@ function curPage(){
 }
 
 function go(page){
-  ["new","list","recv","quote","day","sum","shop","cust","file","help","web",
+  ["new","list","recv","quote","day","sum","shop","cust","file","help","web","buy",
    "edit","eprod","eban","ecat","elook"].forEach(function(p){
     $("#pg-"+p).style.display = (p===page)?"":"none";
   });
@@ -7245,6 +7245,7 @@ function go(page){
      จึงให้แท็บ "ออเดอร์" ยังติดไฟค้างไว้ ไม่ใช่ดับหมดทั้งแถบจนไม่รู้ว่าอยู่ตรงไหน
      หน้าย่อยของโหมดแก้ไขก็เหมือนกัน ให้ค้างที่แท็บที่กดเข้ามา */
   var tab = (page==="shop" || page==="cust" || page==="web") ? "list"
+          : (page==="buy") ? "recv"
           : (page==="file" ? "quote"
           : (page==="eprod" || page==="eban" || page==="ecat" || page==="elook"
              || page==="edit") ? "sum" : page);
@@ -7257,6 +7258,7 @@ function go(page){
   if(page==="shop") shopInit();
   if(page==="cust") custPageInit();
   if(page==="web")  webInit();
+  if(page==="buy")  buyInit();
   if(page==="file") fileInit();
   if(page==="edit")  edInit();
   if(page==="eban")  ebanInit();
@@ -7291,6 +7293,19 @@ document.addEventListener("DOMContentLoaded", function(){
   $("#btn-shop").onclick = function(){ go("shop") };
   $("#btn-web").onclick  = function(){ go("web") };
   $("#web-back").onclick = function(){ go("list") };
+  if ($("#btn-buy")) {
+    $("#btn-buy").onclick = function(){ go("buy") };
+    $("#by-back").onclick = function(){ go("recv") };
+    $("#by-send").onclick = buySend;
+    $("#by-q").oninput = buyDraw;
+    $$("#by-filter .chip").forEach(function(b){
+      b.onclick = function(){
+        BUY_FILTER = b.dataset.by;
+        $$("#by-filter .chip").forEach(function(x){ x.classList.toggle("on", x===b) });
+        buyDraw();
+      };
+    });
+  }
   webBadge();
   $("#btn-cust").onclick = function(){ go("cust") };
   $("#btn-file").onclick = function(){ go("file") };
@@ -7351,6 +7366,173 @@ document.addEventListener("DOMContentLoaded", function(){
    ======================================================================= */
 
 var WEB_REQS = [];
+
+/* =======================================================================
+   ใบขอซื้อของเข้าร้าน
+   -----------------------------------------------------------------------
+   ติ๊กจากฐานสินค้าแล้วส่งให้คนที่เป็นคนสั่งซื้อ ชื่อและรหัสไม่มีใครพิมพ์เอง
+   BUY_PICK เก็บสิ่งที่ติ๊กไว้แยกจากหน้าจอ เพราะรายการถูกวาดใหม่ทุกครั้งที่ค้นหา
+   ถ้าอ่านจากช่องติ๊กบนจอ ตัวที่ติ๊กไว้แล้วถูกกรองออกจะหายจากใบเงียบ ๆ
+   ======================================================================= */
+var BUY_PICK = {};          // sku -> จำนวน (ข้อความ ตามที่พิมพ์)
+var BUY_FILTER = "all";
+var BUY_KEY = "";
+var BUY_BUSY = false;
+
+function buyLow(p){
+  if (p.remain === null || p.remain === undefined) return false;
+  var at = (p.reorder === null || p.reorder === undefined)
+    ? Number((BOOT && BOOT.reorderDefault) || 0) : Number(p.reorder);
+  return Number(p.remain) <= at;
+}
+
+function buyInit(){
+  if (!BUY_KEY) BUY_KEY = newKey();
+  if (!$("#by-who").value) $("#by-who").value = byName() || "";
+  buyDraw();
+  buyHist();
+}
+
+function buyCount(){
+  var n = Object.keys(BUY_PICK).length;
+  $("#by-n").textContent = n;
+  $("#by-send").textContent = n ? "ส่งใบขอซื้อ " + n + " รายการ" : "ส่งใบขอซื้อ";
+}
+
+function buyDraw(){
+  var q = $("#by-q").value.trim().toLowerCase();
+  var rows = (CFG.products || []).filter(function(p){
+    if (BUY_FILTER === "picked" && BUY_PICK[p.sku] === undefined) return false;
+    if (BUY_FILTER === "low" && !buyLow(p)) return false;
+    if (!q) return true;
+    return (p.name + " " + p.sku + " " + (p.group||"")).toLowerCase().indexOf(q) > -1;
+  });
+  var html = "", last = null;
+  rows.forEach(function(p){
+    var g = p.group || "อื่น ๆ";
+    if (g !== last) { html += '<div class="by-g">' + esc(g) + '</div>'; last = g; }
+    var on = BUY_PICK[p.sku] !== undefined;
+    var remain = (p.remain === null || p.remain === undefined) ? "" :
+      "เหลือ " + p.remain + " " + esc(p.unit || "ชิ้น");
+    html += '<label class="by-r' + (on ? ' on' : '') + '" data-sku="' + esc(p.sku) + '">'
+      + '<input type="checkbox" class="by-c"' + (on ? ' checked' : '') + '>'
+      + '<span class="by-t">' + esc(p.name)
+      + '<small' + (buyLow(p) ? ' class="low"' : '') + '>' + esc(p.sku)
+      + (remain ? ' · ' + remain : '') + (buyLow(p) ? ' · ใกล้หมด' : '') + '</small></span>'
+      + '<input class="by-qty" type="number" inputmode="numeric" min="1" step="1" placeholder="จำนวน"'
+      + ' value="' + esc(on ? BUY_PICK[p.sku] : "") + '">'
+      + '</label>';
+  });
+  $("#by-list").innerHTML = html || '<div class="hint" style="padding:14px 2px">ไม่มีรายการตามที่ค้นหา</div>';
+  $$("#by-list .by-r").forEach(function(r){
+    var sku = r.dataset.sku, c = r.querySelector(".by-c"), n = r.querySelector(".by-qty");
+    c.onchange = function(){
+      if (c.checked) { BUY_PICK[sku] = n.value; n.focus(); }
+      else { delete BUY_PICK[sku]; n.value = ""; }
+      r.classList.toggle("on", c.checked); buyCount();
+    };
+    /* พิมพ์จำนวน = ติ๊กให้เลย คนส่วนใหญ่พิมพ์เลขก่อนแล้วลืมติ๊ก */
+    n.oninput = function(){
+      if (n.value === "") return;
+      BUY_PICK[sku] = n.value; c.checked = true; r.classList.add("on"); buyCount();
+    };
+    n.onclick = function(e){ e.preventDefault() };
+  });
+  buyCount();
+}
+
+function buyMsg(kind, html){
+  $("#by-err").style.display = "none"; $("#by-ok").style.display = "none";
+  if (!kind) return;
+  var el = $("#by-" + kind);
+  el.innerHTML = html; el.style.display = "block";
+  el.scrollIntoView({ block: "center" });
+}
+
+function buyActs(text, id){
+  return '<div class="okact">'
+    + '<a target="_blank" rel="noopener" style="flex:1;display:flex;text-decoration:none"'
+    + ' href="https://line.me/R/share?text=' + encodeURIComponent(text) + '">'
+    + '<button type="button">💬 ส่งเข้าไลน์</button></a>'
+    + '<button type="button" data-copy="' + id + '">📋 คัดลอกข้อความ</button></div>';
+}
+
+function buySend(){
+  if (BUY_BUSY) return;
+  buyMsg();
+  var by = {};
+  (CFG.products || []).forEach(function(p){ by[p.sku] = p });
+  var skus = Object.keys(BUY_PICK);
+  if (!skus.length) { buyMsg("err", "ยังไม่ได้ติ๊กเลือกสินค้า"); return }
+  var items = [];
+  for (var i = 0; i < skus.length; i++) {
+    var q = Number(BUY_PICK[skus[i]]);
+    if (!(q > 0) || q !== Math.floor(q)) {
+      buyMsg("err", esc((by[skus[i]] || {}).name || skus[i]) + " — ยังไม่ได้ใส่จำนวน");
+      return;
+    }
+    items.push({ sku: skus[i], qty: q });
+  }
+  var who = $("#by-who").value.trim();
+  if (!who) { buyMsg("err", "ยังไม่ได้ใส่ชื่อผู้ขอ"); return }
+
+  /* ให้อ่านทวนก่อนส่ง — ใบนี้แก้ย้อนหลังไม่ได้ และเหตุผลที่มีใบนี้คือของเคยมาผิดตัว */
+  var lines = items.map(function(it, n){
+    return (n + 1) + ") " + ((by[it.sku] || {}).name || it.sku) + "  ×" + it.qty;
+  }).join("\n");
+  if (!confirm("ส่งใบขอซื้อ " + items.length + " รายการ?\n\n" + lines)) return;
+
+  BUY_BUSY = true;
+  var btn = $("#by-send"); btn.disabled = true; btn.textContent = "กำลังส่ง…";
+  call("buyRequest", [{ clientKey: BUY_KEY, by: who, note: $("#by-note").value.trim(), items: items }],
+    function(r){
+      BUY_BUSY = false; btn.disabled = false;
+      if (r.duplicate) {
+        buyMsg("ok", "ใบนี้ส่งไปแล้ว เลขที่ <b>" + esc(r.no) + "</b> ระบบไม่ส่งซ้ำให้");
+      } else {
+        window.BUY_LAST_TEXT = String(r.text || "");
+        buyMsg("ok", "ส่งแล้ว เลขที่ <b>" + esc(r.no) + "</b> · " + r.count + " รายการ"
+          + "<br>บันทึกลงชีท ใบขอซื้อ เป็นหลักฐานแล้ว"
+          + "<br>" + (r.mailed ? "ส่งอีเมลถึงคนสั่งแล้ว — กดส่งเข้าไลน์ด้วยเพื่อให้เห็นทันที"
+                               : "<b>กดส่งเข้าไลน์ด้านล่าง</b> เพื่อให้คนสั่งได้รายการนี้")
+          + buyActs(window.BUY_LAST_TEXT, "last"));
+        $("#by-ok").querySelector("[data-copy]").onclick = function(){
+          copyText(window.BUY_LAST_TEXT, "คัดลอกแล้ว วางในแชทได้เลย");
+        };
+      }
+      BUY_PICK = {}; BUY_KEY = newKey(); $("#by-note").value = "";
+      buyDraw(); buyHist();
+    }, function(m){
+      BUY_BUSY = false; btn.disabled = false; buyCount();
+      buyMsg("err", "ส่งไม่สำเร็จ — ที่ติ๊กไว้ยังอยู่ครบ กดส่งใหม่ได้เลย<br><br>" + esc(m));
+    });
+}
+
+function buyHist(){
+  api("getBuyRequests", 30).then(function(rows){
+    rows = rows || [];
+    if (!rows.length) { $("#by-hist").innerHTML = '<div class="hint" style="padding:8px 2px">ยังไม่เคยส่งใบขอซื้อ</div>'; return }
+    $("#by-hist").innerHTML = rows.map(function(r, i){
+      return '<div class="by-h" data-i="' + i + '">'
+        + '<b>' + esc(r.no) + '</b> · ' + esc(r.at) + ' · ' + esc(r.by)
+        + '<br><span class="hint">' + r.items.length + ' รายการ · ' + esc(r.status) + ' — แตะเพื่อดู</span>'
+        + '<pre>' + esc(r.text) + '</pre></div>';
+    }).join("");
+    $$("#by-hist .by-h").forEach(function(el){
+      var r = rows[Number(el.dataset.i)];
+      el.onclick = function(e){
+        if (e.target.closest(".okact")) return;
+        el.classList.toggle("open");
+        if (el.classList.contains("open") && !el.querySelector(".okact")) {
+          el.insertAdjacentHTML("beforeend", buyActs(r.text, "h"));
+          el.querySelector("[data-copy]").onclick = function(){ copyText(r.text, "คัดลอกแล้ว") };
+        }
+      };
+    });
+  }).catch(function(e){
+    $("#by-hist").innerHTML = '<div class="msg err">' + esc(e.message) + '</div>';
+  });
+}
 
 /* ตัวเลขบนปุ่มบอกว่ามีคำขอค้างกี่ใบ ไม่ต้องเข้าไปดูถึงจะรู้ว่ามีงานรออยู่ */
 function webBadge(){
