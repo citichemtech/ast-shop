@@ -359,6 +359,19 @@ window.google = { script: { run: (function(){
         return { ok:true, changed:1 };
       });
     },
+    buyRequest: function(p){
+      reply(function(){
+        window.SENT.push({ fn: "buyRequest", p: p });
+        window.MOCK_BUYS = window.MOCK_BUYS || [];
+        var t = "ใบขอซื้อ PR-690101-001 · ผู้ขอ " + p.by + " · " + p.items.length + " รายการ";
+        window.MOCK_BUYS.unshift({ no: "PR-690101-001", at: "2026-01-01 10:00", by: p.by, note: p.note,
+          items: p.items, status: "รอสั่ง", text: t });
+        return { ok: true, no: "PR-690101-001", count: p.items.length, duplicate: false, mailed: false, text: t };
+      });
+    },
+    getBuyRequests: function(){
+      reply(function(){ return (window.MOCK_BUYS || []).slice() });
+    },
     acceptRequest: function(p){
       reply(function(){
         var r = MOCK_REQS.filter(function(x){ return x.no === p.no })[0];

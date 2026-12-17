@@ -21,6 +21,7 @@ var CUT_LAST = 3005;   // ตัดล็อต รองรับ 3000 บร�
 var DOC_LAST = 8005;
 var SLIP_LAST = 3005;  // หลักฐานการชำระเงิน รองรับ 3000 สลิป
 var REQ_LAST = 3005;   // คำขอสั่งซื้อจากหน้าเว็บ
+var BUY_LAST = 1005;   // ใบขอซื้อของเข้าร้าน
 var LINK_LAST = 3005;  // ลิงก์ชำระเงิน รองรับ 3000 ลิงก์
 var MONTH_LAST = 305;  // สรุปเดือน รองรับ 300 แถว = 60 เดือน × 5 ช่องทาง
 /* ขอบล่างขั้นต่ำของชีท สต๊อกคงเหลือ — เป็น "อย่างน้อยเท่านี้" ไม่ใช่ "แค่เท่านี้"
@@ -47,6 +48,7 @@ function setup() {
   made.push(setupMonthSheet_(ss));
   made.push(setupSlipSheet_(ss));
   made.push(setupReqSheet_(ss));
+  made.push(setupBuySheet_(ss));
   made.push(setupBanSheet_(ss));
   made.push(setupScatSheet_(ss));
   made.push(setupProdTagCol_(ss));
@@ -3639,6 +3641,54 @@ function shopSwitchRow_(ss) {
     (kept.length ? '  (มีอยู่แล้ว: ' + kept.join(' · ') + ')' : '');
 }
 
+
+/**
+ * ชีท ใบขอซื้อ — หลักฐานคำขอสั่งของเข้าร้าน (ดูเหตุผลที่ SH.buy ใน Sheets.gs)
+ * สั่งซ้ำได้ ไม่ลบข้อมูลเดิม
+ */
+function setupBuySheet_(ss) {
+  var name = SH.buy.name;
+  var s = findSheet_(ss, name);
+  var fresh = !s;
+  if (fresh) s = ss.insertSheet(name);
+
+  if (s.getMaxRows() < BUY_LAST) s.insertRowsAfter(s.getMaxRows(), BUY_LAST - s.getMaxRows());
+  if (s.getMaxColumns() < 9) s.insertColumnsAfter(s.getMaxColumns(), 9 - s.getMaxColumns());
+
+  s.getRange('A2').setValue('ใบขอซื้อของเข้าร้าน — หลักฐานว่าขอให้สั่งอะไร')
+    .setFontWeight('bold').setFontSize(12);
+  s.getRange('A3').setValue(
+    'ระบบเขียนให้เองตอนกดส่งในแอป แท็บ รับเข้าสินค้า › ขอซื้อของเข้าร้าน  |  ' +
+    'ห้ามแก้รายการย้อนหลัง ถ้าสั่งผิดให้ส่งใบใหม่  |  ' +
+    'แก้ได้ช่องเดียวคือ สถานะ (รอสั่ง · สั่งแล้ว · ของมาแล้ว · ยกเลิก)'
+  ).setFontColor(C_SUB_FG);
+
+  var head = ['ลำดับ', 'เลขใบขอซื้อ', 'ส่งเมื่อ', 'ผู้ขอ', 'รายการ\n(SKU*จำนวน)',
+    'ชื่อสินค้าและจำนวน', 'หมายเหตุ', 'สถานะ', 'บัญชีที่กดส่ง'];
+  s.getRange(HEAD_ROW, 1, 1, head.length).setValues([head])
+    .setBackground(C_HEAD_BG).setFontColor(C_HEAD_FG).setFontWeight('bold')
+    .setVerticalAlignment('middle').setWrap(true);
+
+  var n = BUY_LAST - DATA_ROW + 1;
+  fillFormula_(s, 1, n, '=IF($B6="","",COUNTA($B$6:$B6))');
+  paintCols_(s, n, [2, 3, 4, 5, 6, 7, 8, 9], [1]);
+
+  s.getRange(DATA_ROW, SH.buy.IN.at, n, 1).setNumberFormat('dd/mm/yyyy HH:mm');
+  s.getRange(DATA_ROW, SH.buy.IN.lines, n, 1).setNumberFormat('@');
+  s.getRange(DATA_ROW, SH.buy.IN.names, n, 1).setWrap(true);
+
+  s.setFrozenRows(HEAD_ROW);
+  s.setColumnWidth(SH.buy.IN.no, 130);
+  s.setColumnWidth(SH.buy.IN.at, 140);
+  s.setColumnWidth(SH.buy.IN.by, 120);
+  s.setColumnWidth(SH.buy.IN.lines, 200);
+  s.setColumnWidth(SH.buy.IN.names, 420);
+  s.setColumnWidth(SH.buy.IN.note, 220);
+  s.setColumnWidth(SH.buy.IN.status, 110);
+  s.setColumnWidth(SH.buy.IN.email, 220);
+
+  return (fresh ? 'สร้างชีท ' : 'อัปเดตชีท ') + name + ' (รองรับ ' + n + ' ใบ)';
+}
 
 /**
  * ชีท คำขอสั่งซื้อ — ที่พักของออเดอร์จากหน้าเว็บก่อนพนักงานกดรับ

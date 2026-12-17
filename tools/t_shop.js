@@ -970,5 +970,71 @@ truthy('รับเป็น "รอชำระ" แทนได้ตาม�
 eq('และใบนั้นเป็น "รอชำระ" ไม่ใช่ปลายทาง',
    String(s27k.fx.sheets['ออเดอร์_หัวบิล'].cell(DATA_ROW, 17).v), 'รอชำระ');
 
+/* ============================================ 28. ใบขอซื้อของเข้าร้าน */
+console.log('\n28. ใบขอซื้อของเข้าร้าน — ติ๊กจากฐานสินค้าแล้วส่งให้คนสั่ง');
+var s28 = shopFixture();
+var p28 = s28.guest.shopData().items;
+var skuA = p28[0].sku, skuB = p28[1].sku;
+var stockBefore = JSON.stringify(s28.staff.getBootstrap().products.map(function (x) { return x.remain }));
+var r28 = s28.staff.buyRequest({
+  clientKey: 'buy-1', by: 'ผู้ขอทดสอบ', note: 'ขอด่วน',
+  items: [{ sku: skuA, qty: 5 }, { sku: skuB, qty: 12 }]
+});
+truthy('ได้เลขใบขอซื้อ', /^PR-\d{6}-001$/.test(r28.no));
+eq('นับรายการถูก', r28.count, 2);
+truthy('ข้อความมีรหัสและชื่อจากฐานสินค้า',
+  r28.text.indexOf('[' + skuA + '] ' + p28[0].name) > -1 && r28.text.indexOf('[' + skuB + ']') > -1);
+truthy('ข้อความมีจำนวน', r28.text.indexOf('จำนวน 5 ') > -1 && r28.text.indexOf('จำนวน 12 ') > -1);
+truthy('ข้อความมีชื่อผู้ขอและหมายเหตุ', r28.text.indexOf('ผู้ขอทดสอบ') > -1 && r28.text.indexOf('ขอด่วน') > -1);
+eq('ไม่แตะสต๊อก', JSON.stringify(s28.staff.getBootstrap().products.map(function (x) { return x.remain })), stockBefore);
+eq('ไม่เกิดออเดอร์', s28.staff.getOrders(20).length, 0);
+eq('ไม่ไปปนกับคิวคำขอของลูกค้า', s28.staff.getRequests(20).length, 0);
+var h28 = s28.staff.getBuyRequests(10);
+eq('เปิดดูย้อนหลังได้หนึ่งใบ', h28.length, 1);
+eq('รายการย้อนหลังตรงกับที่ส่ง', h28[0].items.map(function (x) { return x.sku + '*' + x.qty }), [skuA + '*5', skuB + '*12']);
+eq('ข้อความย้อนหลังเหมือนตอนส่งทุกตัวอักษร', h28[0].text, r28.text);
+eq('สถานะเริ่มต้น', h28[0].status, 'รอสั่ง');
+var again28 = s28.staff.buyRequest({ clientKey: 'buy-1', by: 'ผู้ขอทดสอบ', items: [{ sku: skuA, qty: 5 }] });
+eq('กดซ้ำได้เลขเดิม ไม่เกิดใบที่สอง', [again28.no, again28.duplicate, s28.staff.getBuyRequests(10).length], [r28.no, true, 1]);
+var r28b = s28.staff.buyRequest({ clientKey: 'buy-2', by: 'ผู้ขอทดสอบ', items: [{ sku: skuA, qty: 1 }] });
+truthy('ใบถัดไปในวันเดียวกันเลขรันต่อ', /-002$/.test(r28b.no));
+
+console.log('\n29. ใบขอซื้อ — สิ่งที่ต้องไม่ผ่าน');
+var s29 = shopFixture();
+var sku29 = s29.guest.shopData().items[0].sku;
+['buyRequest', 'getBuyRequests'].forEach(function (fn) {
+  throws('คนนอกเรียก ' + fn + ' ไม่ได้', function () { s29.guest[fn]({}) }, 'ระบบไม่ทราบว่าคุณเป็นใคร');
+});
+throws('ไม่มีชื่อผู้ขอไม่ได้', function () {
+  s29.staff.buyRequest({ clientKey: 'b1', by: '', items: [{ sku: sku29, qty: 1 }] }) }, 'ผู้ขอ');
+throws('ไม่ติ๊กอะไรเลยไม่ได้', function () {
+  s29.staff.buyRequest({ clientKey: 'b2', by: 'ผู้ขอ', items: [] }) }, 'ยังไม่ได้ติ๊ก');
+throws('ไม่ใส่จำนวนไม่ได้', function () {
+  s29.staff.buyRequest({ clientKey: 'b3', by: 'ผู้ขอ', items: [{ sku: sku29, qty: '' }] }) }, 'จำนวน');
+throws('จำนวนทศนิยมไม่ได้', function () {
+  s29.staff.buyRequest({ clientKey: 'b4', by: 'ผู้ขอ', items: [{ sku: sku29, qty: 1.5 }] }) }, 'จำนวน');
+throws('รหัสที่ไม่มีในฐานสินค้าไม่ได้', function () {
+  s29.staff.buyRequest({ clientKey: 'b5', by: 'ผู้ขอ', items: [{ sku: 'ไม่มีจริง', qty: 1 }] }) }, 'ไม่พบสินค้า');
+throws('ตัวเดียวกันสองบรรทัดไม่รวมให้เอง', function () {
+  s29.staff.buyRequest({ clientKey: 'b6', by: 'ผู้ขอ', items: [{ sku: sku29, qty: 1 }, { sku: sku29, qty: 2 }] }) }, 'ซ้ำ');
+eq('ไม่มีใบหลุดลงชีท', s29.staff.getBuyRequests(10).length, 0);
+
+console.log('\n30. ใบขอซื้อ — เน้นทิศคมตัดจากชื่อสินค้า');
+var s30 = shopFixture();
+eq('UP', s30.staff.buyCut_('Endmill 2F UP CUT 3.175'), 'UP CUT (คมขึ้น) — ไม่ใช่ DOWN');
+eq('DOWN', s30.staff.buyCut_('Endmill 2F Down-Cut 3.175'), 'DOWN CUT (คมลง) — ไม่ใช่ UP');
+eq('ทั้งสอง', s30.staff.buyCut_('Compression Up Down 6mm'), 'UP + DOWN (COMPRESSION)');
+eq('ชื่อไม่ได้บอก ไม่เดา', s30.staff.buyCut_('IPA 99.9% 1 ลิตร'), '');
+eq('คำที่มี up อยู่ข้างในไม่นับ', s30.staff.buyCut_('Super Cleaner Cup 500ml'), '');
+var app30 = s30.fx.sheets['ตั้งค่าแอป'], row30 = 0;
+for (var r30 = DATA_ROW; r30 <= app30.getMaxRows(); r30++) {
+  if (String(app30.cell(r30, 1).v || '').trim() === 'อีเมลแจ้งเตือนออเดอร์จากเว็บ') { row30 = r30; break; }
+}
+eq('ยังไม่ตั้งอีเมล ไม่บอกว่าส่งอีเมลแล้ว', s30.staff.buyRequest({ clientKey: 'm1', by: 'ผู้ขอ',
+  items: [{ sku: s30.guest.shopData().items[0].sku, qty: 1 }] }).mailed, false);
+app30.cell(row30, 2).v = 'boss@example.com';
+eq('ตั้งอีเมลแล้ว ส่งอีเมลด้วย', s30.staff.buyRequest({ clientKey: 'm2', by: 'ผู้ขอ',
+  items: [{ sku: s30.guest.shopData().items[0].sku, qty: 1 }] }).mailed, true);
+
 console.log(fails ? '\nตก ' + fails + ' ข้อ' : '\nผ่านทั้งหมด');
 process.exit(fails ? 1 : 0);

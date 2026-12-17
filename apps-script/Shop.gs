@@ -969,3 +969,196 @@ function rejectRequest(no, why) {
   writeLog_(email, 'ไม่รับคำขอ', SH.req.name, String(no), 'คำขอ', '', 'ไม่รับ', reason);
   return { ok: true, no: String(no) };
 }
+
+/* ===========================================================================
+   ใบขอซื้อของเข้าร้าน — ติ๊กจากฐานสินค้า แล้วส่งให้คนที่เป็นคนสั่งซื้อ
+
+   ทำไมต้องมี: สั่งด้วยปากหรือพิมพ์ชื่อเองในแชท แล้วของกลับมาผิดตัว
+   (ขอ UP CUT ได้ DOWN CUT) โดยไม่มีอะไรยืนยันได้ว่าขอไปว่าอะไร
+   ใบนี้จึงทำสองอย่างเท่านั้น
+     1. เอาชื่อกับรหัสจากฐานสินค้าตรง ๆ ไม่มีใครพิมพ์ชื่อสินค้าเอง
+     2. ลงชีทพร้อมเวลาและคนส่ง แก้ย้อนหลังจากแอปไม่ได้ — เป็นหลักฐาน
+   ไม่แตะสต๊อก ไม่แตะเงิน
+   =========================================================================== */
+
+var BUY_MAX_LINES = 60;
+var BUY_MAX_QTY = 99999;
+
+/** เลขใบขอซื้อ PR-ปปดดวว-nnn */
+function buyNewNo_() {
+  var d = new Date();
+  var p = function (n) { return n < 10 ? '0' + n : '' + n };
+  var day = String(d.getFullYear() + 543).slice(2) + p(d.getMonth() + 1) + p(d.getDate());
+  var s = sheetIfAny_('buy');
+  var seq = 1;
+  if (s) {
+    var last = s.getLastRow();
+    if (last >= DATA_ROW) {
+      var v = s.getRange(DATA_ROW, SH.buy.IN.no, last - DATA_ROW + 1, 1).getValues();
+      for (var i = 0; i < v.length; i++) {
+        var m = /^PR-(\d{6})-(\d+)$/.exec(String(v[i][0] || '').trim());
+        if (m && m[1] === day && Number(m[2]) >= seq) seq = Number(m[2]) + 1;
+      }
+    }
+  }
+  return 'PR-' + day + '-' + ('00' + seq).slice(-3);
+}
+
+/**
+ * ทิศคมตัดของดอก — จุดที่สั่งผิดบ่อยที่สุด จึงเขียนซ้ำเป็นบรรทัดของตัวเอง
+ * อ่านจากชื่อในฐานสินค้าเท่านั้น ชื่อไม่ได้บอกก็ไม่เดาให้
+ */
+function buyCut_(name) {
+  var t = String(name || '').toLowerCase();
+  var up = /\bup\b|up\s*-?\s*cut|อั[พป]\s*(คัท|คัต|cut)/.test(t);
+  var down = /\bdown\b|down\s*-?\s*cut|ดาวน์/.test(t);
+  if (up && down) return 'UP + DOWN (COMPRESSION)';
+  if (up) return 'UP CUT (คมขึ้น) — ไม่ใช่ DOWN';
+  if (down) return 'DOWN CUT (คมลง) — ไม่ใช่ UP';
+  return '';
+}
+
+/** ข้อความของใบ — ตัวเดียวใช้ทั้งส่งไลน์ อีเมล และตอนเปิดดูย้อนหลัง จะได้ไม่มีสองเวอร์ชัน */
+function buyText_(no, at, by, items, note) {
+  var out = ['ใบขอซื้อ ' + no, 'ส่งเมื่อ ' + at + ' · ผู้ขอ ' + by, ''];
+  var total = 0;
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    out.push((i + 1) + ') [' + it.sku + '] ' + it.name);
+    var cut = buyCut_(it.name);
+    if (cut) out.push('   >> ' + cut);
+    out.push('   จำนวน ' + it.qty + ' ' + (it.unit || 'ชิ้น'));
+    total += it.qty;
+  }
+  out.push('');
+  out.push('รวม ' + items.length + ' รายการ');
+  if (note) out.push('หมายเหตุ: ' + note);
+  out.push('กรุณาสั่งตามรหัสและชื่อด้านบน ถ้าตัวไหนไม่มีหรือต้องเปลี่ยนรุ่น แจ้งก่อนสั่ง');
+  return out.join('\n');
+}
+
+/** แกะช่อง lines กลับเป็นรายการ พร้อมชื่อปัจจุบันจากฐานสินค้า */
+function buyItems_(linesText, prods) {
+  return reqLines_(linesText).map(function (x) {
+    var pr = prods[x.sku];
+    return { sku: x.sku, qty: x.qty, name: pr ? pr.name : '(ไม่มีในฐานสินค้าแล้ว)',
+             unit: pr ? pr.unit : 'ชิ้น' };
+  });
+}
+
+/**
+ * payload = { clientKey, by, note, items:[{sku, qty}] }
+ * คืน { ok, no, count, duplicate, mailed, text }
+ */
+function buyRequest(payload) {
+  var email = requireStaff_();
+  var p = payload || {};
+
+  var clientKey = shopClean_(p.clientKey, 64);
+  if (!clientKey) throw new Error('คำขอไม่มี clientKey — ระบบกันส่งซ้ำไม่ได้ ไม่ส่งให้');
+  var by = shopClean_(p.by, 60);
+  if (!by) throw new Error('ยังไม่ได้ใส่ชื่อผู้ขอ — ใบนี้เป็นหลักฐาน ต้องรู้ว่าใครเป็นคนขอ');
+  var note = shopClean_(p.note, 400);
+
+  var prods = {}, list = readProducts_(true);
+  for (var i = 0; i < list.length; i++) prods[list[i].sku] = list[i];
+
+  var raw = p.items;
+  if (!raw || !raw.length) throw new Error('ยังไม่ได้ติ๊กเลือกสินค้า');
+  if (raw.length > BUY_MAX_LINES) {
+    throw new Error('ใบเดียวได้ไม่เกิน ' + BUY_MAX_LINES + ' รายการ — แบ่งส่งเป็นสองใบ');
+  }
+  var seen = {}, items = [];
+  for (var k = 0; k < raw.length; k++) {
+    var sku = shopClean_(raw[k] && raw[k].sku, 40);
+    var pr = prods[sku];
+    if (!pr) throw new Error('ไม่พบสินค้า ' + sku + ' ในฐานสินค้า — รีเฟรชแอปแล้วเลือกใหม่');
+    /* ตัวเดียวกันสองบรรทัดไม่รวมให้ — ในใบสั่งซื้อ จำนวนที่งอกขึ้นมาเองคือของที่สั่งเกิน
+       ให้คนขอเห็นแล้วแก้เอง ดีกว่าระบบเดาว่าตั้งใจบวกกัน */
+    if (seen[sku]) throw new Error(pr.name + ' — ถูกเลือกซ้ำสองครั้ง');
+    seen[sku] = true;
+    var qty = Number(raw[k].qty);
+    if (!(qty > 0) || qty !== Math.floor(qty) || qty > BUY_MAX_QTY) {
+      throw new Error(pr.name + ' — ยังไม่ได้ใส่จำนวน (ต้องเป็นจำนวนเต็มตั้งแต่ 1)');
+    }
+    items.push({ sku: sku, qty: qty, name: pr.name, unit: pr.unit });
+  }
+
+  var props = PropertiesService.getScriptProperties();
+  var done = props.getProperty('buy_' + clientKey);
+  if (done) return { ok: true, no: done, count: items.length, duplicate: true, mailed: false, text: '' };
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('ระบบกำลังยุ่งอยู่ ลองกดส่งอีกครั้งใน 2-3 วินาที');
+  var no, text;
+  try {
+    done = props.getProperty('buy_' + clientKey);
+    if (done) return { ok: true, no: done, count: items.length, duplicate: true, mailed: false, text: '' };
+
+    if (!sheetIfAny_('buy')) {
+      throw new Error('ยังไม่มีชีท ' + SH.buy.name + ' — เปิด Apps Script แล้วสั่ง setup หนึ่งครั้งก่อน');
+    }
+    var row = nextRow_('buy', SH.buy.IN.no);
+    if (!row) throw new Error('ชีท ' + SH.buy.name + ' เต็มแล้ว');
+
+    var now = new Date();
+    no = buyNewNo_();
+    writeRow_('buy', row, {
+      no: no, at: now, by: by,
+      lines: items.map(function (x) { return x.sku + '*' + x.qty }).join(' · '),
+      names: items.map(function (x) { return '[' + x.sku + '] ' + x.name + ' x' + x.qty + ' ' + x.unit }).join('\n'),
+      note: note, status: 'รอสั่ง', email: email
+    });
+    props.setProperty('buy_' + clientKey, no);
+    text = buyText_(no, ymd_(now, true), by, items, note);
+    writeLog_(email, 'ส่งใบขอซื้อ', SH.buy.name, no, 'ขอซื้อของเข้าร้าน', '',
+      items.length + ' รายการ', 'ผู้ขอ ' + by);
+  } finally {
+    lock.releaseLock();
+  }
+
+  /* อีเมล = หลักฐานชุดที่สอง อยู่ในกล่อง "ส่งแล้ว" ของคนกด และกล่องเข้าของคนสั่ง
+     ส่งไม่ออกไม่ทำให้ใบล้ม — ใบลงชีทไปแล้ว */
+  var mailed = false;
+  try {
+    var cfg = appCfg_();
+    var to = String(cfg.reqMail || '').trim();
+    if (to && !/^(ปิด|off|no)$/i.test(to)) {
+      GmailApp.sendEmail(to, 'ใบขอซื้อ ' + no + ' — ' + items.length + ' รายการ (ผู้ขอ ' + by + ')', text);
+      mailed = true;
+    }
+  } catch (e) {
+    Logger.log('ส่งอีเมลใบขอซื้อ ' + no + ' ไม่ได้: ' + (e && e.message ? e.message : e));
+  }
+
+  return { ok: true, no: no, count: items.length, duplicate: false, mailed: mailed, text: text };
+}
+
+/** ใบขอซื้อย้อนหลัง ใหม่สุดขึ้นก่อน — พร้อมข้อความเดิมของใบ ไว้เปิดยืนยันว่าขออะไรไป */
+function getBuyRequests(limit) {
+  requireStaff_();
+  var s = sheetIfAny_('buy');
+  if (!s) return [];
+  var last = s.getLastRow();
+  if (last < DATA_ROW) return [];
+  var IN = SH.buy.IN;
+  var v = s.getRange(DATA_ROW, 1, last - DATA_ROW + 1, 9).getValues();
+  var prods = {}, list = readProducts_(true);
+  for (var i = 0; i < list.length; i++) prods[list[i].sku] = list[i];
+  var out = [];
+  for (var r = v.length - 1; r >= 0; r--) {
+    var no = String(v[r][IN.no - 1] || '').trim();
+    if (!no) continue;
+    var at = v[r][IN.at - 1] instanceof Date ? ymd_(v[r][IN.at - 1], true) : '';
+    var by = String(v[r][IN.by - 1] || '');
+    var note = String(v[r][IN.note - 1] || '');
+    var items = buyItems_(v[r][IN.lines - 1], prods);
+    out.push(jsonSafe_({
+      no: no, at: at, by: by, note: note, items: items,
+      status: String(v[r][IN.status - 1] || 'รอสั่ง'),
+      text: buyText_(no, at, by, items, note)
+    }));
+    if (limit && out.length >= limit) break;
+  }
+  return out;
+}
